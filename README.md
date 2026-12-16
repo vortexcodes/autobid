@@ -1,12 +1,13 @@
-# AutoBid
+# SuperBid
 
 A better front end for FRC swag auctions that run on a public Google Sheet + Google Form.
-Live at **https://autobid.vortex1.dev** (Cloudflare Worker on the `vortex1.dev` zone).
+Live at **https://superbid.vortex1.dev** (Cloudflare Worker `superbid` on the `vortex1.dev` zone).
+The old address, autobid.vortex1.dev, redirects here.
 
 - Live countdown with anti-snipe, item cards with photos, "winning / outbid" tracking per user
 - One-click binding bids (the Worker fills in the auction's Google Form)
 - Sort by team EPA (Statbotics, with a 2026 snapshot fallback)
-- `/admin`: log of every bid placed through AutoBid (needs the admin key)
+- `/admin`: log of every bid placed through SuperBid (needs the admin key)
 
 ## Files
 | File | What |

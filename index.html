@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AutoBid</title>
+<title>SuperBid</title>
 <meta name="description" content="A better way to bid on FRC swag auctions run on Google Sheets + Forms.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%233fb950'/><path d='M9 22l5-12 4 8 2-4 3 8' stroke='%23000' stroke-width='3' fill='none' stroke-linejoin='round' stroke-linecap='round'/></svg>">
 <style>
@@ -48,7 +48,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog labe
 @media (max-width:640px){header{position:static;gap:10px;padding:10px 8px}.stat{min-width:0;flex:1}.stats{width:100%}.bidbox button.p5{display:none}.clock{font-size:22px}.hbtn{margin-left:0}.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:0 8px 40px}.bar{padding:10px 8px}}
 </style></head><body>
 <header id="hdr">
-  <div class="brand">AutoBid<small id="title">loading…</small></div>
+  <div class="brand">SuperBid<small id="title">loading…</small></div>
   <div><div class="clock" id="clock">--:--</div><div class="sub" id="clocksub">&nbsp;</div></div>
   <div class="stats">
     <div class="stat"><span class="sub">Winning</span><b id="sWin">0</b></div>
@@ -188,7 +188,7 @@ async function loadMeta() {
   META = await api("/api/meta?sheet=" + encodeURIComponent(C.s));
   TABS = pickTabs();
   $("title").textContent = (META.title || "Auction") + " · " + TABS.it.name;
-  document.title = "AutoBid · " + (META.title || "Auction");
+  document.title = "SuperBid · " + (META.title || "Auction");
   if (!C.a) C.a = META.albums[0] || (isDefault ? DEFAULTS.a : "");
   const rn = (TABS.it.name.match(/round\s*(\d+)/i) || [])[1];
   if (!C.f) C.f = META.forms[0] || (isDefault ? DEFAULTS.forms[rn] || DEFAULTS.f : "");
@@ -235,7 +235,7 @@ function mapPhotos() {
   if (Object.keys(PHOTOS).length && !ITEMS.some((i) => PHOTOS[i.num])) PHOTOS = {};
 }
 function banners() { $("banners").innerHTML = (formWarn ? `<div class="banner">${esc(formWarn)}</div>` : "") +
-  (!ME.handle ? `<div class="banner">👋 Set <a href="#" onclick="openMe();return false">your name + Discord handle</a> so AutoBid can show what you're winning and bid for you.</div>` : ""); }
+  (!ME.handle ? `<div class="banner">👋 Set <a href="#" onclick="openMe();return false">your name + Discord handle</a> so SuperBid can show what you're winning and bid for you.</div>` : ""); }
 
 // ---------------- render ----------------
 function enrich() {
@@ -340,7 +340,7 @@ async function send(it, amt, el) {
   } catch (e) { toast("✗ " + e.message, "var(--r)", 10000); }
 }
 function openMe() {
-  $("dlg").innerHTML = `<h3>Your info</h3><p class="small">Used to fill the bid form and to spot your bids in the sheet. Saved in this browser. Bids you place through AutoBid are also logged for the site owner, same as the auction's own Google Form.</p>
+  $("dlg").innerHTML = `<h3>Your info</h3><p class="small">Used to fill the bid form and to spot your bids in the sheet. Saved in this browser. Bids you place through SuperBid are also logged for the site owner, same as the auction's own Google Form.</p>
     <label>Name</label><input id="mN" value="${esc(ME.name)}" autocomplete="name">
     <label>Discord handle (exactly as you use it in the auction)</label><input id="mH" value="${esc(ME.handle)}" autocomplete="username">
     <label>Email (only if the form asks for one)</label><input id="mE" type="email" value="${esc(ME.email || "")}" autocomplete="email">
@@ -355,7 +355,7 @@ function openSetup() {
   const tabs = META ? META.tabs : [];
   const opt = (sel) => tabs.map((t) => `<option value="${t.gid}" ${sel && sel.gid === t.gid ? "selected" : ""}>${esc(t.name)}</option>`).join("");
   const endLocal = CLOSE ? new Date(CLOSE - new Date(CLOSE).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
-  $("dlg").innerHTML = `<h3>Auction setup</h3><p class="small">Point AutoBid at any auction run with a public Google Sheet + Google Form. Then hit 🔗 Share to send others a link.</p>
+  $("dlg").innerHTML = `<h3>Auction setup</h3><p class="small">Point SuperBid at any auction run with a public Google Sheet + Google Form. Then hit 🔗 Share to send others a link.</p>
     <label>Google Sheet link</label><input id="cS" value="https://docs.google.com/spreadsheets/d/${esc(C.s)}/edit">
     <label>Google Form link (where bids are submitted)</label><input id="cF" value="${esc(C.f)}" placeholder="https://docs.google.com/forms/d/e/…/viewform">
     <label>Google Photos album link (optional)</label><input id="cA" value="${esc(C.a)}" placeholder="https://photos.app.goo.gl/…">
@@ -382,7 +382,7 @@ function applySetup() {
 function pickTabsAuto() { const s = [C.it, C.bt]; C.it = C.bt = ""; const r = pickTabs(); [C.it, C.bt] = s; return r; }
 async function share() {
   const url = location.href;
-  try { if (navigator.share && matchMedia("(pointer:coarse)").matches) await navigator.share({ title: "AutoBid", url }); else { await navigator.clipboard.writeText(url); toast("Link copied: " + url, "var(--a)"); } }
+  try { if (navigator.share && matchMedia("(pointer:coarse)").matches) await navigator.share({ title: "SuperBid", url }); else { await navigator.clipboard.writeText(url); toast("Link copied: " + url, "var(--a)"); } }
   catch { prompt("Copy this link:", url); }
 }
 // lightbox
@@ -397,7 +397,7 @@ lb.addEventListener("click", (e) => { if (e.target === lb) lb.close(); });
 // misc
 function toast(m, c, ms = 6000) { const t = $("toast"); t.textContent = m; t.style.background = c; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), ms); }
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch {} }
-function notify(m) { try { if (LS.get("notify", false) && Notification.permission === "granted" && document.hidden) new Notification("AutoBid", { body: m }); } catch {} }
+function notify(m) { try { if (LS.get("notify", false) && Notification.permission === "granted" && document.hidden) new Notification("SuperBid", { body: m }); } catch {} }
 document.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filt = b.dataset.f; document.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b)); render(); }));
 $("q").oninput = render; $("size").onchange = render; $("sort").onchange = render;
 setInterval(tick, 1000);

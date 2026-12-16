@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>AutoBid Admin</title>
+<title>SuperBid Admin</title>
 <style>
 :root{--bg:#0d1117;--p:#161b22;--p2:#1f2630;--b:#2b3340;--t:#e6edf3;--m:#8b949e;--g:#3fb950;--r:#f85149;--y:#d29922;--a:#58a6ff;color-scheme:dark}
 @media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f6f8fa;--p:#fff;--p2:#eef1f4;--b:#d0d7de;--t:#1f2328;--m:#59636e;--g:#1a7f37;--r:#cf222e;--y:#9a6700;--a:#0969da;color-scheme:light}}
@@ -20,14 +20,14 @@ h2{font-size:14px;margin:4px 0 8px}
 #login{max-width:420px;margin:60px auto;padding:20px;background:var(--p);border:1px solid var(--b);border-radius:12px}#login input{width:100%;margin:8px 0}
 .err{color:var(--r)}
 </style></head><body>
-<header><h1>AutoBid Admin</h1><span class="sub" id="upd"></span><span style="margin-left:auto;display:flex;gap:6px"><a href="/" style="color:var(--a);align-self:center">← AutoBid</a><button onclick="csv()">Export CSV</button><button onclick="logout()">Log out</button></span></header>
-<div id="login" hidden><h2>Admin key</h2><p class="sub">Paste the admin key for this AutoBid site.</p><input id="k" type="password" autocomplete="current-password"><button onclick="saveKey()">Unlock</button><p class="err" id="lerr"></p></div>
+<header><h1>SuperBid Admin</h1><span class="sub" id="upd"></span><span style="margin-left:auto;display:flex;gap:6px"><a href="/" style="color:var(--a);align-self:center">← SuperBid</a><button onclick="csv()">Export CSV</button><button onclick="logout()">Log out</button></span></header>
+<div id="login" hidden><h2>Admin key</h2><p class="sub">Paste the admin key for this SuperBid site.</p><input id="k" type="password" autocomplete="current-password"><button onclick="saveKey()">Unlock</button><p class="err" id="lerr"></p></div>
 <div class="wrap" id="main" hidden>
   <div class="stats" id="stats"></div>
   <div class="bar"><input type="search" id="q" placeholder="Filter by bidder, item, team…" style="min-width:240px;flex:1;max-width:360px">
     <button data-f="all" class="on">All</button><button data-f="ok">Sent</button><button data-f="fail">Failed</button><button data-f="24h">Last 24h</button></div>
   <h2>Bidders</h2><div class="tbl"><table><thead><tr><th>Bidder</th><th>Bids</th><th>Items</th><th>Total bid</th><th>Winning now</th><th>Last bid</th><th>Where</th></tr></thead><tbody id="users"></tbody></table></div>
-  <h2>All bids through AutoBid</h2><div class="tbl"><table><thead><tr><th>When</th><th>Bidder</th><th>Item</th><th>Amount</th><th>Result</th><th>Status now</th><th>Where</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  <h2>All bids through SuperBid</h2><div class="tbl"><table><thead><tr><th>When</th><th>Bidder</th><th>Item</th><th>Amount</th><th>Result</th><th>Status now</th><th>Where</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -99,7 +99,7 @@ function render() {
     if (b.ok) { u.n++; u.items.add(b.sheet + b.num); u.total += b.amount; } if (b.ts > u.last) { u.last = b.ts; u.where = [b.city, b.country].filter(Boolean).join(", "); } }
   for (const b of winning) U[norm(b.handle) || norm(b.name)].win++;
   $("users").innerHTML = Object.values(U).sort((a, b) => b.last - a.last).map((u) => `<tr><td><b>${esc(u.handle)}</b> <span class="m">${esc(u.name)}</span></td><td>${u.n}</td><td>${u.items.size}</td><td>${fm(u.total)}</td><td>${u.win}</td><td>${when(u.last)}</td><td class="m">${esc(u.where)}</td></tr>`).join("")
-    || `<tr><td colspan="7" class="m">No bids through AutoBid yet.</td></tr>`;
+    || `<tr><td colspan="7" class="m">No bids through SuperBid yet.</td></tr>`;
   $("rows").innerHTML = rows.map((b) => { const st = status(b); return `<tr><td>${when(b.ts)}</td><td><b>${esc(b.handle)}</b> <span class="m">${esc(b.name)}</span></td>
     <td class="wrapok">#${esc(b.num)} <span class="m">${esc(b.option || (NOW[b.sheet]?.items[String(b.num).padStart(3, "0")]?.label) || "")}</span></td><td><b>${fm(b.amount)}</b></td>
     <td>${b.ok ? '<span class="ok">✓ sent</span>' : `<span class="bad">✗</span> <span class="m">${esc(b.error)}</span>`}</td><td>${st.html}</td><td class="m">${esc([b.city, b.country].filter(Boolean).join(", "))}</td><td><button title="Delete this log entry" style="padding:2px 8px" onclick="del(${b.id})">✕</button></td></tr>`; }).join("")
@@ -112,7 +112,7 @@ async function del(id) {
 function csv() {
   const cols = ["ts", "name", "handle", "num", "option", "amount", "ok", "error", "city", "country", "sheet", "form"];
   const out = [cols.join(",")].concat(BIDS.map((b) => cols.map((c) => { let v = c === "ts" ? new Date(b.ts).toISOString() : b[c] ?? ""; v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")));
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out.join("\n")], { type: "text/csv" })); a.download = "autobid-bids.csv"; a.click();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out.join("\n")], { type: "text/csv" })); a.download = "superbid-bids.csv"; a.click();
 }
 document.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filt = b.dataset.f; document.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b)); render(); }));
 $("q").oninput = render; $("k").onkeydown = (e) => { if (e.key === "Enter") saveKey(); };

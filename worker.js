@@ -1,4 +1,4 @@
-// autobid.vortex1.dev — Cloudflare Worker: serves the UI and proxies the public
+// superbid.vortex1.dev — Cloudflare Worker: serves the UI and proxies the public
 // Google Sheet / Google Form / Google Photos album the UI needs (browsers can't
 // reach those directly because of CORS).
 import { DurableObject } from "cloudflare:workers";
@@ -26,7 +26,7 @@ const gfetch = (url, init = {}) =>
 // Small edge cache so many viewers don't hammer Google.
 async function cached(key, ttl, make) {
   const cache = caches.default;
-  const req = new Request("https://cache.autobid/" + encodeURIComponent(key));
+  const req = new Request("https://cache.superbid/" + encodeURIComponent(key));
   const hit = await cache.match(req);
   if (hit) return hit.json();
   const val = await make();
@@ -36,7 +36,7 @@ async function cached(key, ttl, make) {
 
 
 // ---------- Bid log (SQLite Durable Object) ----------
-// Every bid submitted through AutoBid is recorded here so the site owner can review it at /admin.
+// Every bid submitted through SuperBid is recorded here so the site owner can review it at /admin.
 export class BidLog extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -48,6 +48,10 @@ export class BidLog extends DurableObject {
       r.ts, r.sheet, r.form, r.name, r.handle, r.num, r.option, r.amount, r.ok ? 1 : 0, r.error, r.country, r.city, r.ua);
   }
   list(limit = 2000) { return this.ctx.storage.sql.exec("SELECT * FROM bids ORDER BY id DESC LIMIT ?", limit).toArray(); }
+  importRows(rows) {
+    for (const r of rows) this.add(r);
+    return rows.length;
+  }
   remove(id) { this.ctx.storage.sql.exec("DELETE FROM bids WHERE id = ?", id); }
   async getEpa() { return (await this.ctx.storage.get("epa")) || null; }
   async setEpa(d) { await this.ctx.storage.put("epa", d); }
@@ -66,7 +70,7 @@ function keyOk(env, k) {
 async function epaTable(year) {
   const out = {};
   for (let off = 0; off < 10000; off += 1000) {
-    const r = await fetch(`https://api.statbotics.io/v3/team_years?year=${year}&limit=1000&offset=${off}`, { headers: { "User-Agent": "autobid.vortex1.dev" } });
+    const r = await fetch(`https://api.statbotics.io/v3/team_years?year=${year}&limit=1000&offset=${off}`, { headers: { "User-Agent": "superbid.vortex1.dev" }, signal: AbortSignal.timeout(4000) });
     if (!r.ok) break;
     const rows = await r.json();
     if (!Array.isArray(rows) || !rows.length) break;
@@ -254,6 +258,11 @@ async function albumPhotos(u) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // Old name: send autobid.vortex1.dev links (and in-flight API calls) to the new domain.
+    if (url.hostname === "autobid.vortex1.dev") {
+      url.hostname = "superbid.vortex1.dev";
+      return Response.redirect(url.toString(), req.method === "GET" || req.method === "HEAD" ? 301 : 308);
+    }
     const q = (k) => (url.searchParams.get(k) || "").trim();
     try {
       switch (url.pathname) {
@@ -320,6 +329,10 @@ export default {
           return new Response(ADMIN_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" } });
         case "/api/admin/bids": {
           if (!keyOk(env, req.headers.get("x-admin-key"))) return fail("Wrong admin key", 401);
+          if (req.method === "POST") { // restore/import log rows (admin only), e.g. when moving to a new Worker
+            const rows = ((await req.json()).bids || []).filter((r) => r && r.ts);
+            return json({ imported: await logStub(env).importRows(rows) });
+          }
           if (req.method === "DELETE") { const id = parseInt(q("id"), 10); if (!(id > 0)) return fail("Bad id"); await logStub(env).remove(id); return json({ ok: true }); }
           return json({ bids: await logStub(env).list(5000) });
         }
