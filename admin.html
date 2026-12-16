@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>AutoBid Admin</title>
+<style>
+:root{--bg:#0d1117;--p:#161b22;--p2:#1f2630;--b:#2b3340;--t:#e6edf3;--m:#8b949e;--g:#3fb950;--r:#f85149;--y:#d29922;--a:#58a6ff;color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f6f8fa;--p:#fff;--p2:#eef1f4;--b:#d0d7de;--t:#1f2328;--m:#59636e;--g:#1a7f37;--r:#cf222e;--y:#9a6700;--a:#0969da;color-scheme:light}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{background:var(--p);border-bottom:1px solid var(--b);padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0}.sub{color:var(--m);font-size:12px}
+input,button,select{font:inherit;color:var(--t);background:var(--p2);border:1px solid var(--b);border-radius:7px;padding:7px 10px}button{cursor:pointer}button:hover{border-color:var(--a)}button.on{background:var(--a);border-color:var(--a);color:#fff}
+.wrap{padding:12px 16px}.stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.stat{background:var(--p);border:1px solid var(--b);border-radius:8px;padding:6px 12px}.stat b{display:block;font-size:18px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.tbl{overflow-x:auto;background:var(--p);border:1px solid var(--b);border-radius:10px;margin-bottom:18px}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 10px;border-bottom:1px solid var(--b);text-align:left;vertical-align:top;white-space:nowrap}
+th{color:var(--m);font-weight:500;font-size:12px;background:var(--p2)}td.wrapok{white-space:normal;min-width:200px}
+tr:last-child td{border-bottom:0}.ok{color:var(--g);font-weight:700}.bad{color:var(--r);font-weight:700}.m{color:var(--m);font-size:12px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}.pw{background:var(--g)}.pl{background:var(--r)}
+h2{font-size:14px;margin:4px 0 8px}
+#login{max-width:420px;margin:60px auto;padding:20px;background:var(--p);border:1px solid var(--b);border-radius:12px}#login input{width:100%;margin:8px 0}
+.err{color:var(--r)}
+</style></head><body>
+<header><h1>AutoBid Admin</h1><span class="sub" id="upd"></span><span style="margin-left:auto;display:flex;gap:6px"><a href="/" style="color:var(--a);align-self:center">← AutoBid</a><button onclick="csv()">Export CSV</button><button onclick="logout()">Log out</button></span></header>
+<div id="login" hidden><h2>Admin key</h2><p class="sub">Paste the admin key for this AutoBid site.</p><input id="k" type="password" autocomplete="current-password"><button onclick="saveKey()">Unlock</button><p class="err" id="lerr"></p></div>
+<div class="wrap" id="main" hidden>
+  <div class="stats" id="stats"></div>
+  <div class="bar"><input type="search" id="q" placeholder="Filter by bidder, item, team…" style="min-width:240px;flex:1;max-width:360px">
+    <button data-f="all" class="on">All</button><button data-f="ok">Sent</button><button data-f="fail">Failed</button><button data-f="24h">Last 24h</button></div>
+  <h2>Bidders</h2><div class="tbl"><table><thead><tr><th>Bidder</th><th>Bids</th><th>Items</th><th>Total bid</th><th>Winning now</th><th>Last bid</th><th>Where</th></tr></thead><tbody id="users"></tbody></table></div>
+  <h2>All bids through AutoBid</h2><div class="tbl"><table><thead><tr><th>When</th><th>Bidder</th><th>Item</th><th>Amount</th><th>Result</th><th>Status now</th><th>Where</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LS = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
+// Accept the key once via #key=… then keep it in this browser and strip it from the URL.
+const hk = location.hash.match(/key=([^&]+)/); if (hk) { LS.set("ab_admin", decodeURIComponent(hk[1])); history.replaceState(null, "", location.pathname); }
+let KEY = LS.get("ab_admin"), BIDS = [], NOW = {}, filt = "all";
+const norm = (s) => (s || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
+const money = (s) => { const m = String(s || "").replace(/,/g, "").match(/\d+(\.\d+)?/); return m ? +m[0] : 0; };
+const fm = (n) => "$" + (Number.isInteger(n) ? n : n.toFixed(2));
+const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function parseCSV(t) { const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); } return rows; }
+
+function saveKey() { KEY = $("k").value.trim(); LS.set("ab_admin", KEY); load(); }
+function logout() { LS.set("ab_admin", ""); KEY = ""; $("main").hidden = true; $("login").hidden = false; }
+
+// Current holder + price for each item in each auction the log mentions (active round tab only).
+async function loadNow(sheets) {
+  for (const s of sheets) {
+    try {
+      const meta = await (await fetch("/api/meta?sheet=" + s)).json();
+      const tab = meta.tabs.find((t) => /round|active/i.test(t.name) && !/ended|closed|begins|starts|upcoming/i.test(t.name)) || meta.tabs[0];
+      const rows = parseCSV(await (await fetch(`/api/csv?sheet=${s}&gid=${tab.gid}`)).text());
+      const hi = rows.findIndex((r) => r.some((c) => /item/i.test(c)) && r.some((c) => /bid/i.test(c)));
+      const H = rows[hi].map((c) => c.toLowerCase());
+      const ix = (re) => H.findIndex((h) => re.test(h));
+      const cn = ix(/item\s*(number|num|#|no)|^item$/), cb = ix(/current|high/), ch = ix(/held|holder|leader/), ct = ix(/team\s*(number|num|#)|^team$/), cnm = ix(/team\s*name/), cty = ix(/type/);
+      NOW[s] = { tab: tab.name, items: {} };
+      for (const r of rows.slice(hi + 1)) { const n = (r[cn] || "").trim(); if (!/^\d{1,4}$/.test(n)) continue;
+        NOW[s].items[n.padStart(3, "0")] = { bid: /no bid/i.test(r[cb]) ? 0 : money(r[cb]), holder: /no bid/i.test(r[ch]) ? "" : (r[ch] || "").trim(), label: [r[ct], r[cnm], r[cty]].filter(Boolean).join(" ") }; }
+    } catch (e) { console.warn(e); }
+  }
+}
+async function load() {
+  if (!KEY) { $("login").hidden = false; return; }
+  const r = await fetch("/api/admin/bids", { headers: { "x-admin-key": KEY } });
+  if (r.status === 401) { $("lerr").textContent = "That key isn't right."; logout(); return; }
+  const j = await r.json(); BIDS = j.bids || [];
+  $("login").hidden = true; $("main").hidden = false;
+  await loadNow([...new Set(BIDS.map((b) => b.sheet).filter(Boolean))]);
+  $("upd").textContent = "updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  render();
+}
+function status(b) {
+  const it = NOW[b.sheet] && NOW[b.sheet].items[String(b.num).padStart(3, "0")];
+  if (!it || !b.ok) return { html: "", win: false };
+  const mine = [b.handle, b.name].some((x) => norm(x) && norm(x) === norm(it.holder));
+  return { win: mine, html: mine ? `<span class="pill pw">WINNING</span> ${fm(it.bid)}` : `<span class="pill pl">OUTBID</span> ${fm(it.bid)} <span class="m">by ${esc(it.holder || "—")}</span>` };
+}
+function render() {
+  const q = $("q").value.toLowerCase().trim(), day = Date.now() - 864e5;
+  const rows = BIDS.filter((b) => (filt === "ok" ? b.ok : filt === "fail" ? !b.ok : filt === "24h" ? b.ts > day : true) &&
+    (!q || `${b.name} ${b.handle} #${b.num} ${b.option} ${b.error}`.toLowerCase().includes(q)));
+  const ok = BIDS.filter((b) => b.ok), people = new Set(BIDS.map((b) => norm(b.handle) || norm(b.name)));
+  // latest bid per bidder+item decides "winning now" counts
+  const latest = {}; for (const b of ok) { const k = (norm(b.handle) || norm(b.name)) + "|" + b.sheet + "|" + b.num; if (!latest[k] || latest[k].ts < b.ts) latest[k] = b; }
+  const winning = Object.values(latest).filter((b) => status(b).win);
+  $("stats").innerHTML = [["Bids sent", ok.length], ["Failed", BIDS.length - ok.length], ["Bidders", people.size], ["Items bid on", new Set(ok.map((b) => b.sheet + b.num)).size],
+    ["Winning now", winning.length], ["Winning value", fm(winning.reduce((s, b) => s + ((NOW[b.sheet]?.items[String(b.num).padStart(3, "0")]?.bid) || 0), 0))]]
+    .map(([k, v]) => `<div class="stat"><span class="sub">${k}</span><b>${v}</b></div>`).join("");
+  // per-bidder
+  const U = {};
+  for (const b of BIDS) { const k = norm(b.handle) || norm(b.name); const u = U[k] = U[k] || { name: b.name, handle: b.handle, n: 0, items: new Set(), total: 0, last: 0, where: "", win: 0 };
+    if (b.ok) { u.n++; u.items.add(b.sheet + b.num); u.total += b.amount; } if (b.ts > u.last) { u.last = b.ts; u.where = [b.city, b.country].filter(Boolean).join(", "); } }
+  for (const b of winning) U[norm(b.handle) || norm(b.name)].win++;
+  $("users").innerHTML = Object.values(U).sort((a, b) => b.last - a.last).map((u) => `<tr><td><b>${esc(u.handle)}</b> <span class="m">${esc(u.name)}</span></td><td>${u.n}</td><td>${u.items.size}</td><td>${fm(u.total)}</td><td>${u.win}</td><td>${when(u.last)}</td><td class="m">${esc(u.where)}</td></tr>`).join("")
+    || `<tr><td colspan="7" class="m">No bids through AutoBid yet.</td></tr>`;
+  $("rows").innerHTML = rows.map((b) => { const st = status(b); return `<tr><td>${when(b.ts)}</td><td><b>${esc(b.handle)}</b> <span class="m">${esc(b.name)}</span></td>
+    <td class="wrapok">#${esc(b.num)} <span class="m">${esc(b.option || (NOW[b.sheet]?.items[String(b.num).padStart(3, "0")]?.label) || "")}</span></td><td><b>${fm(b.amount)}</b></td>
+    <td>${b.ok ? '<span class="ok">✓ sent</span>' : `<span class="bad">✗</span> <span class="m">${esc(b.error)}</span>`}</td><td>${st.html}</td><td class="m">${esc([b.city, b.country].filter(Boolean).join(", "))}</td><td><button title="Delete this log entry" style="padding:2px 8px" onclick="del(${b.id})">✕</button></td></tr>`; }).join("")
+    || `<tr><td colspan="8" class="m">Nothing matches.</td></tr>`;
+}
+async function del(id) {
+  if (!confirm("Delete this log entry? (It doesn't affect the actual bid in the Google Sheet.)")) return;
+  await fetch("/api/admin/bids?id=" + id, { method: "DELETE", headers: { "x-admin-key": KEY } }); load();
+}
+function csv() {
+  const cols = ["ts", "name", "handle", "num", "option", "amount", "ok", "error", "city", "country", "sheet", "form"];
+  const out = [cols.join(",")].concat(BIDS.map((b) => cols.map((c) => { let v = c === "ts" ? new Date(b.ts).toISOString() : b[c] ?? ""; v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out.join("\n")], { type: "text/csv" })); a.download = "autobid-bids.csv"; a.click();
+}
+document.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filt = b.dataset.f; document.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b)); render(); }));
+$("q").oninput = render; $("k").onkeydown = (e) => { if (e.key === "Enter") saveKey(); };
+load(); setInterval(() => { if (KEY && !document.hidden) load(); }, 30000);
+</script></body></html>

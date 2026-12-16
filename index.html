@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoBid</title>
+<meta name="description" content="A better way to bid on FRC swag auctions run on Google Sheets + Forms.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%233fb950'/><path d='M9 22l5-12 4 8 2-4 3 8' stroke='%23000' stroke-width='3' fill='none' stroke-linejoin='round' stroke-linecap='round'/></svg>">
+<style>
+:root{--bg:#0d1117;--p:#161b22;--p2:#1f2630;--b:#2b3340;--t:#e6edf3;--m:#8b949e;--g:#3fb950;--r:#f85149;--y:#d29922;--a:#58a6ff;color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f6f8fa;--p:#fff;--p2:#eef1f4;--b:#d0d7de;--t:#1f2328;--m:#59636e;--g:#1a7f37;--r:#cf222e;--y:#9a6700;--a:#0969da;color-scheme:light}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--t);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--a)}button,input,select{font:inherit;color:var(--t);background:var(--p2);border:1px solid var(--b);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--a)}button.pri{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}button.on{background:var(--a);border-color:var(--a);color:#fff}
+header{position:sticky;top:0;z-index:20;background:var(--p);border-bottom:1px solid var(--b);padding:10px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:800;font-size:17px}.brand small{display:block;font-weight:400;color:var(--m);font-size:12px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clock{font:700 26px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.5px}.sub{color:var(--m);font-size:12px}
+.stats{display:flex;gap:8px}.stat{background:var(--p2);border:1px solid var(--b);border-radius:8px;padding:4px 10px;min-width:70px}.stat b{display:block;font-size:17px}
+.hbtn{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.bar{display:flex;gap:8px;padding:12px 16px;flex-wrap:wrap;align-items:center}.bar input[type=search]{flex:1;min-width:180px;max-width:340px}
+.banner{margin:12px 16px 0;padding:10px 14px;border-radius:8px;border:1px solid var(--y);background:color-mix(in srgb,var(--y) 14%,transparent)}
+.banner.err{border-color:var(--r);background:color-mix(in srgb,var(--r) 14%,transparent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;padding:0 16px 40px}
+.card{background:var(--p);border:1px solid var(--b);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.card.win{border-color:var(--g);box-shadow:0 0 0 1px var(--g)}.card.lost{border-color:var(--r);box-shadow:0 0 0 1px var(--r)}
+.ph{position:relative;aspect-ratio:1;background:var(--p2);cursor:zoom-in;display:flex;align-items:center;justify-content:center;color:var(--m);font-size:12px}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.tag{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.7);color:#fff;font:600 12px ui-monospace,monospace;padding:2px 7px;border-radius:6px}
+.cnt{position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,.7);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px}
+.star{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.55);border:0;color:#fff;font-size:18px;line-height:1;padding:5px 8px;border-radius:8px}.star.on{color:#f2cc60}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}.pw{background:var(--g)}.pl{background:var(--r)}.pe{background:var(--y)}
+.body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.team{font-weight:700}.epa{float:right;font-size:11px;font-weight:700;color:var(--a);border:1px solid var(--a);border-radius:99px;padding:0 7px;margin-top:2px}.team span{color:var(--m);font-weight:400}.meta{color:var(--m);font-size:12px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.amt{font-size:20px;font-weight:800}
+.holder{font-size:12px;color:var(--m);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.bidbox{display:flex;gap:4px;margin-top:auto}.bidbox input{width:0;flex:1;min-width:50px}.bidbox button{padding:7px 9px}
+.hist{font-size:12px;color:var(--m);border-top:1px dashed var(--b);padding-top:6px}.hist div{display:flex;justify-content:space-between;gap:6px}
+.linkish{background:none;border:0;padding:0;color:var(--a);font-size:12px}
+dialog{background:var(--p);color:var(--t);border:1px solid var(--b);border-radius:12px;max-width:560px;width:calc(100% - 32px);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog label{display:block;margin:10px 0 4px;font-size:12px;color:var(--m)}dialog input,dialog select{width:100%}
+.dbtns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+#lb{max-width:none;width:100vw;height:100vh;max-height:none;margin:0;border:0;border-radius:0;background:rgba(0,0,0,.92);padding:0}
+#lb img{position:absolute;inset:50px 60px;width:calc(100% - 120px);height:calc(100% - 100px);object-fit:contain}
+#lb .nav{position:absolute;top:50%;transform:translateY(-50%);font-size:28px;background:rgba(255,255,255,.12);border:0;color:#fff;width:46px;height:60px}
+#lb .x{position:absolute;top:10px;right:10px;background:rgba(255,255,255,.12);border:0;color:#fff;font-size:20px}
+#lb .cap{position:absolute;top:14px;left:16px;right:60px;color:#fff;font-weight:600}
+#toast{position:fixed;bottom:16px;right:16px;left:16px;margin-left:auto;max-width:440px;padding:12px 16px;border-radius:10px;display:none;z-index:50;font-weight:600;color:#fff}
+.empty{padding:40px 16px;text-align:center;color:var(--m)}
+.small{font-size:12px;color:var(--m)}.mono{font-family:ui-monospace,monospace}
+@media (max-width:640px){header{position:static;gap:10px;padding:10px 8px}.stat{min-width:0;flex:1}.stats{width:100%}.bidbox button.p5{display:none}.clock{font-size:22px}.hbtn{margin-left:0}.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:0 8px 40px}.bar{padding:10px 8px}}
+</style></head><body>
+<header id="hdr">
+  <div class="brand">AutoBid<small id="title">loading…</small></div>
+  <div><div class="clock" id="clock">--:--</div><div class="sub" id="clocksub">&nbsp;</div></div>
+  <div class="stats">
+    <div class="stat"><span class="sub">Winning</span><b id="sWin">0</b></div>
+    <div class="stat"><span class="sub">Outbid</span><b id="sLost" style="color:var(--r)">0</b></div>
+    <div class="stat"><span class="sub">You owe</span><b id="sCost">$0</b></div>
+  </div>
+  <div class="hbtn">
+    <button id="meBtn" onclick="openMe()">👤 Your info</button>
+    <button onclick="openSetup()">⚙ Auction</button>
+    <button onclick="share()">🔗 Share</button>
+  </div>
+</header>
+<div id="banners"></div>
+<div class="bar">
+  <input type="search" id="q" placeholder="Search team, number, item, bidder…">
+  <span id="filters"><button data-f="all" class="on">All</button> <button data-f="mine">My bids</button> <button data-f="lost">Outbid</button> <button data-f="watch">★ Watching</button> <button data-f="nobid">No bids</button> <button data-f="hot">Hot (1h)</button></span>
+  <select id="size"><option value="">Any size</option></select>
+  <select id="sort"><option value="num">Sort: Item #</option><option value="team">Sort: Team #</option><option value="bidD">Sort: Price ↓</option><option value="bidA">Sort: Price ↑</option><option value="last">Sort: Latest bid</option><option value="hot">Sort: Most bids</option><option value="epa">Sort: Team EPA ↓</option></select>
+  <span class="small" id="cnt"></span><span class="small" id="upd"></span>
+</div>
+<div class="grid" id="grid"><div class="empty">Loading auction…</div></div>
+
+<dialog id="dlg"></dialog>
+<dialog id="lb"><div class="cap" id="lbCap"></div><img id="lbImg" alt=""><button class="nav" style="left:8px" onclick="lbGo(-1)">‹</button><button class="nav" style="right:8px" onclick="lbGo(1)">›</button><button class="x" onclick="lb.close()">✕</button></dialog>
+<div id="toast"></div>
+
+<script>
+// ---------------- config ----------------
+const DEFAULTS = {
+  s: "13hZdUaeWB10jVF0LVG0GtfWD18DEoNh9TR4v1B4gj_E",
+  f: "https://docs.google.com/forms/d/e/1FAIpQLScL0kJm2PUJBMGS-LYp32Aw64hB_ppANzefdVRM7bP7dTfmdw/viewform",
+  // Alex118 auction: one Google Form per round.
+  forms: { 1: "https://docs.google.com/forms/d/e/1FAIpQLSfAbQOuR48K1qwKQIu4ULyfk8wvlfButkONdvLCGhscWu4gag/viewform",
+           2: "https://docs.google.com/forms/d/e/1FAIpQLScL0kJm2PUJBMGS-LYp32Aw64hB_ppANzefdVRM7bP7dTfmdw/viewform" },
+  a: "https://photos.app.goo.gl/4Vtw6YXmageV3HGy5",
+  tz: "America/Chicago",
+};
+const P = new URLSearchParams(location.search);
+const C = { s: P.get("s") || DEFAULTS.s, f: P.get("f") || "", a: P.get("a") || "", it: P.get("it") || "", bt: P.get("bt") || "",
+  tz: P.get("tz") || DEFAULTS.tz, end: P.get("end") || "", snipe: P.get("snipe") || "" };
+const isDefault = C.s === DEFAULTS.s;
+const LS = { get(k, d) { try { const v = localStorage.getItem("ab_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+             set(k, v) { try { localStorage.setItem("ab_" + k, JSON.stringify(v)); } catch {} } };
+let ME = LS.get("me", { name: "", handle: "", email: "" });
+const WKEY = "watch_" + C.s; let watch = new Set(LS.get(WKEY, []));
+
+// ---------------- state ----------------
+let EPA = {}, EPAYEAR = 0, EPASRC = "", META = null, FORM = null, ITEMS = [], BIDS = [], RULES = "", CLOSE = 0, SNIPE = 3600e3, PHOTOS = {}, ALLPH = [];
+let filt = "all", first = true, prevLost = new Set(), openHist = new Set(), formWarn = "";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const norm = (s) => (s || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
+const isMe = (s) => { const x = norm(s); if (!x) return false; const h = norm(ME.handle), n = norm(ME.name);
+  return (h && (x === h || x.split(/[^a-z0-9]/).includes(h))) || (n && x === n) || (h && norm(s.split("|")[0]) === h); };
+const money = (s) => { const m = String(s || "").replace(/,/g, "").match(/\d+(\.\d+)?/); return m ? +m[0] : 0; };
+const fmtMoney = (n) => "$" + (Number.isInteger(n) ? n : n.toFixed(2));
+
+function parseCSV(t) { const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); } return rows; }
+
+// time zone helpers (sheet timestamps are in the sheet's local zone)
+function tzOff(tz, ms) { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms) / 60000; }
+function zoned(y, mo, d, h, mi, s, tz) { const g = Date.UTC(y, mo - 1, d, h, mi, s); let t = g - tzOff(tz, g) * 60000; return g - tzOff(tz, t) * 60000; }
+function parseTs(s, tz) { const m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):?(\d{2})?/); return m ? zoned(+m[3], +m[1], +m[2], +m[4], +m[5], +(m[6] || 0), tz) : 0; }
+const TZS = { CT: "America/Chicago", CST: "America/Chicago", CDT: "America/Chicago", ET: "America/New_York", EST: "America/New_York", EDT: "America/New_York", MT: "America/Denver", PT: "America/Los_Angeles", PST: "America/Los_Angeles", PDT: "America/Los_Angeles" };
+
+function detectClose(rules, tabName) {
+  if (C.end) { const t = Date.parse(C.end); if (t) return t; }
+  const txt = rules + " " + tabName; let mo, d, y;
+  let m = rules.match(/(?:to|ends?|until|through|thru|-)\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/i) || tabName.match(/ends?\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/i);
+  if (!m) return 0; mo = +m[1]; d = +m[2]; y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear();
+  let hh = 18, mm = 0; const tm = rules.match(/at\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i);
+  if (tm) { hh = +tm[1] % 12 + (/pm/i.test(tm[3]) ? 12 : 0); mm = +(tm[2] || 0); }
+  const z = (txt.match(/\b(CT|CST|CDT|ET|EST|EDT|MT|PT|PST|PDT)\b/) || [])[1]; const tz = z ? TZS[z] : C.tz;
+  let t = zoned(y, mo, d, hh, mm, 0, tz); if (!m[3] && t < Date.now() - 200 * 864e5) t = zoned(y + 1, mo, d, hh, mm, 0, tz);
+  return t;
+}
+function detectSnipe(rules) { if (C.snipe) return +C.snipe * 60e3; const m = rules.match(/(\d+)[\s-]*(hour|hr|minute|min)s?[\s-]*anti[\s-]*snipe/i); return m ? +m[1] * (/h/i.test(m[2]) ? 3600e3 : 60e3) : 3600e3; }
+
+// ---------------- data ----------------
+async function api(path) { const r = await fetch(path); const ct = r.headers.get("content-type") || ""; const body = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body.error || body || "HTTP " + r.status); return body; }
+
+function pickTabs() {
+  const tabs = META.tabs; const rounds = tabs.filter((t) => /round|lot|items?\b|active/i.test(t.name) && !/^all items$/i.test(t.name) && !/^bids/i.test(t.name));
+  let it = tabs.find((t) => t.gid === C.it) || rounds.find((t) => /active|ends?\b|open|live|current/i.test(t.name) && !/ended|closed|begins|starts|upcoming/i.test(t.name))
+    || rounds.find((t) => !/ended|closed|begins|starts|upcoming/i.test(t.name)) || rounds[rounds.length - 1] || tabs[0];
+  const rn = (it.name.match(/round\s*(\d+)/i) || [])[1];
+  const bidsTabs = tabs.filter((t) => /bid|response/i.test(t.name));
+  let bt = tabs.find((t) => t.gid === C.bt) || (rn && bidsTabs.find((t) => new RegExp("r(ound)?\\s*_?" + rn + "\\b", "i").test(t.name)))
+    || (rn === "1" || !rn ? bidsTabs.find((t) => !/r(ound)?\s*_?\d/i.test(t.name)) : null) || bidsTabs[bidsTabs.length - 1];
+  return { it, bt };
+}
+
+function parseItems(rows) {
+  let hi = rows.findIndex((r) => r.some((c) => /item/i.test(c)) && r.some((c) => /bid/i.test(c)));
+  if (hi < 0) hi = rows.findIndex((r) => r.some((c) => /item/i.test(c)));
+  const H = (rows[hi] || []).map((c) => c.toLowerCase().trim());
+  const col = (...res) => { for (const re of res) { const i = H.findIndex((h) => re.test(h)); if (i >= 0) return i; } return -1; };
+  const ci = { num: col(/item\s*(number|num|#|no)/, /^item$/, /^#$/, /lot/), team: col(/team\s*(number|num|#|no)/, /^team$/), name: col(/team\s*name/, /^name$/),
+    type: col(/item\s*type/, /type/, /description/), size: col(/size/), notes: col(/note/, /condition/, /detail/), bid: col(/current/, /high/, /bid/), holder: col(/held/, /holder/, /leader/, /winning/, /bidder/) };
+  RULES = rows.slice(0, Math.max(hi, 0)).flat().filter(Boolean).join(" ");
+  const g = (r, k) => (ci[k] >= 0 ? (r[ci[k]] || "").trim() : "");
+  return rows.slice(hi + 1).filter((r) => /^\s*#?\d{1,4}\s*$/.test(g(r, "num"))).map((r) => {
+    const bidRaw = g(r, "bid"), noBid = /no bid/i.test(bidRaw) || !money(bidRaw);
+    const holder = /no bid/i.test(g(r, "holder")) ? "" : g(r, "holder");
+    return { num: g(r, "num").replace("#", "").padStart(3, "0"), team: g(r, "team"), name: g(r, "name"), type: g(r, "type"), size: g(r, "size"), notes: g(r, "notes"),
+      bid: noBid ? 0 : money(bidRaw), bidRaw: noBid ? "—" : bidRaw, holder };
+  });
+}
+function parseBids(rows) {
+  const hi = Math.max(0, rows.findIndex((r) => r.some((c) => /timestamp/i.test(c))));
+  const H = rows[hi].map((c) => c.toLowerCase().trim());
+  const col = (...res) => { for (const re of res) { const i = H.findIndex((h) => re.test(h) && !/binding|understand|agree|final/.test(h)); if (i >= 0) return i; } return -1; };
+  const c = { ts: col(/timestamp/), name: col(/^name/, /your name/, /name/), handle: col(/discord/, /handle/, /user/), item: col(/bid on/, /item/, /lot/), amt: col(/^my bid/, /bid is/, /amount/, /offer/, /bid(?! on)/) };
+  return rows.slice(hi + 1).map((r) => { const m = (r[c.item] || "").match(/^\s*#?\s*(\d{1,4})/);
+    return m && r[c.ts] ? { ts: r[c.ts], t: parseTs(r[c.ts], C.tz), name: (r[c.name] || "").trim(), handle: (r[c.handle] || "").trim(), num: m[1].padStart(3, "0"), amount: money(r[c.amt]) } : null; }).filter(Boolean);
+}
+
+let TABS = null, BIDNAME = null;
+// The Bids tab is often hidden, so it isn't in the tab list. Try likely names and keep the first that looks like form responses.
+async function loadBidsCsv() {
+  if (TABS.bt) return api(`/api/csv?sheet=${C.s}&gid=${TABS.bt.gid}`);
+  const rn = (TABS.it.name.match(/round\s*(\d+)/i) || [])[1];
+  const names = BIDNAME ? [BIDNAME] : [P.get("bn"), ...(rn ? [`Bids_R${rn}`, `Bids R${rn}`, `Bids_Round${rn}`, `Round ${rn} Bids`, `Form Responses ${rn}`] : []), ...(!rn || rn === "1" ? ["Bids", "Form Responses 1"] : [])].filter(Boolean);
+  for (const n of names) {
+    try { const t = await api(`/api/csv?sheet=${C.s}&name=${encodeURIComponent(n)}`); if (/timestamp/i.test(t.split("\n")[0])) { BIDNAME = n; return t; } } catch {}
+  }
+  return "";
+}
+async function loadMeta() {
+  META = await api("/api/meta?sheet=" + encodeURIComponent(C.s));
+  TABS = pickTabs();
+  $("title").textContent = (META.title || "Auction") + " · " + TABS.it.name;
+  document.title = "AutoBid · " + (META.title || "Auction");
+  if (!C.a) C.a = META.albums[0] || (isDefault ? DEFAULTS.a : "");
+  const rn = (TABS.it.name.match(/round\s*(\d+)/i) || [])[1];
+  if (!C.f) C.f = META.forms[0] || (isDefault ? DEFAULTS.forms[rn] || DEFAULTS.f : "");
+}
+async function loadData() {
+  try {
+    const [ir, br] = await Promise.all([api(`/api/csv?sheet=${C.s}&gid=${TABS.it.gid}`), loadBidsCsv()]);
+    ITEMS = parseItems(parseCSV(ir)); BIDS = br ? parseBids(parseCSV(br)) : [];
+    CLOSE = detectClose(RULES, TABS.it.name); SNIPE = detectSnipe(RULES);
+    $("upd").textContent = "· updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    if (first) { const sizes = [...new Set(ITEMS.map((i) => i.size).filter(Boolean))]; $("size").innerHTML = '<option value="">Any size</option>' + sizes.map((s) => `<option>${esc(s)}</option>`).join(""); }
+    render();
+  } catch (e) { $("upd").innerHTML = `<span style="color:var(--r)">· refresh failed: ${esc(e.message)}</span>`; }
+}
+async function loadForm() {
+  formWarn = "";
+  if (!C.f) { formWarn = "No bid form linked. Add the Google Form link under ⚙ Auction to bid from here."; return banners(); }
+  try { FORM = await api("/api/form?form=" + encodeURIComponent(C.f));
+    const miss = Object.entries(FORM.map).filter(([, v]) => !v).map(([k]) => k);
+    if (miss.length) formWarn = "Couldn't recognize these form fields: " + miss.join(", ") + ". Bidding from here may not work.";
+    else if (FORM.map.item.options.length && ITEMS.length) {
+      const nums = new Set(FORM.map.item.options.map((o) => (o.match(/^\s*#?\s*(\d+)/) || [])[1]).filter(Boolean).map((n) => n.padStart(3, "0")));
+      const hit = ITEMS.filter((i) => nums.has(i.num)).length;
+      if (hit < ITEMS.length / 2) formWarn = `The linked form only lists ${hit} of this round's ${ITEMS.length} items — it may be last round's form. Paste the current form link under ⚙ Auction.`;
+    }
+  } catch (e) { formWarn = "Bid form problem: " + e.message; }
+  banners();
+}
+async function loadEpa() {
+  try { const d = await api("/api/epa"); EPA = d.epa || {}; EPAYEAR = d.year; EPASRC = d.source || ""; render(); } catch (e) { console.warn("epa", e); }
+}
+async function loadPhotos() {
+  if (!C.a) return;
+  try { const d = await api("/api/photos?album=" + encodeURIComponent(C.a)); ALLPH = d.photos || []; mapPhotos(); render(); }
+  catch (e) { console.warn("photos", e); }
+}
+function mapPhotos() {
+  PHOTOS = {};
+  if (ALLPH.some((p) => p.item)) { for (const p of ALLPH) if (p.item) { const n = String(p.item).padStart(3, "0"); (PHOTOS[n] = PHOTOS[n] || []).push(p.url); } return; }
+  for (const p of ALLPH) for (const s of p.text || []) {
+    const m = s.match(/(?:^|#|item\s*|\b)(\d{1,3})\b/i);
+    if (m) { const n = m[1].padStart(3, "0"); (PHOTOS[n] = PHOTOS[n] || []).push(p.url); break; }
+  }
+  if (Object.keys(PHOTOS).length && !ITEMS.some((i) => PHOTOS[i.num])) PHOTOS = {};
+}
+function banners() { $("banners").innerHTML = (formWarn ? `<div class="banner">${esc(formWarn)}</div>` : "") +
+  (!ME.handle ? `<div class="banner">👋 Set <a href="#" onclick="openMe();return false">your name + Discord handle</a> so AutoBid can show what you're winning and bid for you.</div>` : ""); }
+
+// ---------------- render ----------------
+function enrich() {
+  const by = {}; BIDS.forEach((b) => (by[b.num] = by[b.num] || []).push(b));
+  for (const it of ITEMS) {
+    const h = (by[it.num] || []).sort((a, b) => b.t - a.t);
+    const teams = (it.team.match(/\d{1,5}/g) || []).map(Number).filter((n) => EPA[n] != null);
+    it.epa = teams.length ? Math.max(...teams.map((n) => EPA[n])) : null;
+    it.hist = h; it.last = h[0]?.t || 0; it.end = CLOSE ? Math.max(CLOSE, it.last + SNIPE) : 0;
+    const mine = h.filter((b) => isMe(b.handle) || isMe(b.name));
+    it.myMax = mine.length ? Math.max(...mine.map((b) => b.amount)) : 0;
+    it.win = !!it.holder && isMe(it.holder); it.lost = mine.length > 0 && !it.win;
+  }
+}
+const fmtLeft = (ms) => { if (ms <= 0) return "closed"; const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return d ? `${d}d ${h}h ${m}m` : h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + "m ago" : s < 86400 ? Math.floor(s / 3600) + "h ago" : Math.floor(s / 86400) + "d ago"; };
+const imgSz = (u, w) => u + (u.includes("=") ? "" : "=w" + w + "-h" + w);
+
+function render() {
+  enrich();
+  const q = $("q").value.toLowerCase().trim(), sz = $("size").value, now = Date.now(), sort = $("sort").value;
+  let rows = ITEMS.filter((it) => {
+    if (q && !`#${it.num} ${it.num} ${it.team} ${it.name} ${it.type} ${it.notes} ${it.holder} ${it.size}`.toLowerCase().includes(q)) return false;
+    if (sz && it.size !== sz) return false;
+    switch (filt) { case "mine": return it.win || it.lost; case "lost": return it.lost; case "watch": return watch.has(it.num);
+      case "nobid": return !it.bid; case "hot": return now - it.last < 3600e3; default: return true; }
+  });
+  const key = { epa: (i) => -(i.epa ?? -1), num: (i) => +i.num, team: (i) => parseInt(i.team) || 1e9, bidD: (i) => -i.bid, bidA: (i) => i.bid, last: (i) => -i.last, hot: (i) => -i.hist.length }[sort];
+  rows.sort((a, b) => key(a) - key(b) || a.num - b.num);
+  $("cnt").textContent = `${rows.length} of ${ITEMS.length} items`;
+  const win = ITEMS.filter((i) => i.win), lost = ITEMS.filter((i) => i.lost);
+  $("sWin").textContent = win.length; $("sLost").textContent = lost.length; $("sCost").textContent = fmtMoney(win.reduce((s, i) => s + i.bid, 0));
+  const lostNow = new Set(lost.map((i) => i.num));
+  if (!first) { const nw = [...lostNow].filter((n) => !prevLost.has(n)); if (nw.length) { toast("You were outbid on #" + nw.join(", #"), "var(--r)"); beep(); notify("Outbid on #" + nw.join(", #")); } }
+  prevLost = lostNow; first = false;
+  const ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.n ? { n: ae.dataset.n, v: ae.value } : null;
+  $("grid").innerHTML = rows.length ? rows.map(card).join("") : `<div class="empty">No items match.</div>`;
+  if (keep) { const el = document.querySelector(`input[data-n="${keep.n}"]`); if (el) { el.value = keep.v; el.focus(); } }
+  tick();
+}
+function card(it) {
+  const ph = PHOTOS[it.num] || [];
+  const status = it.win ? `<span class="pill pw">WINNING</span>` : it.lost ? `<span class="pill pl">OUTBID</span> <span class="small">you bid ${fmtMoney(it.myMax)}</span>` : "";
+  const hist = openHist.has(it.num) ? `<div class="hist">${it.hist.length ? it.hist.slice(0, 15).map((b) => `<div><span>${esc(b.handle || b.name)}</span><b>${fmtMoney(b.amount)}</b><span>${ago(b.t)}</span></div>`).join("") : "No bids logged"}</div>` : "";
+  return `<div class="card ${it.win ? "win" : it.lost ? "lost" : ""}">
+    <div class="ph" onclick="lbOpen('${it.num}')">${ph.length ? `<img loading="lazy" src="${esc(imgSz(ph[0], 480))}" alt="">` : "no photo"}
+      <span class="tag">#${it.num}</span>${ph.length > 1 ? `<span class="cnt">${ph.length} photos</span>` : ""}
+      <button class="star ${watch.has(it.num) ? "on" : ""}" onclick="event.stopPropagation();tw('${it.num}')" title="Watch">★</button></div>
+    <div class="body">
+      <div class="team">${esc(it.team)} <span>${esc(it.name)}</span>${it.epa != null ? `<span class="epa" title="${esc(EPASRC)} · ${EPAYEAR} season EPA${/\D\d/.test(it.team) ? " (best team on this item)" : ""}">EPA ${it.epa}</span>` : ""}</div>
+      <div class="meta">${esc([it.type, it.size, it.notes].filter(Boolean).join(" · "))}</div>
+      <div class="row"><span class="amt">${esc(it.bidRaw)}</span><span class="holder" title="${esc(it.holder)}">${it.holder ? "held by " + esc(it.holder) : "no bids yet"}</span></div>
+      <div class="row"><span>${status}</span><span class="small end" data-end="${it.end}">${it.end ? fmtLeft(it.end - Date.now()) : ""}</span></div>
+      <div class="row"><button class="linkish" onclick="th('${it.num}')">${it.hist.length} bid${it.hist.length === 1 ? "" : "s"}${it.last ? " · last " + ago(it.last) : ""}</button></div>
+      ${hist}
+      <div class="bidbox"><input type="number" inputmode="decimal" min="1" step="1" data-n="${it.num}" placeholder="${fmtMoney(it.bid + 1)}" onkeydown="if(event.key==='Enter')bid('${it.num}')">
+        <button onclick="qb('${it.num}',1)">+1</button><button class="p5" onclick="qb('${it.num}',5)">+5</button><button class="pri" onclick="bid('${it.num}')">Bid</button></div>
+    </div></div>`;
+}
+function tick() {
+  const now = Date.now();
+  if (!CLOSE) { $("clock").textContent = "—"; $("clocksub").textContent = "close time unknown · set it in ⚙ Auction"; return; }
+  const latest = Math.max(CLOSE, ...ITEMS.map((i) => i.end || 0)), main = now < CLOSE ? CLOSE - now : latest - now;
+  $("clock").textContent = fmtLeft(main);
+  $("clock").style.color = main > 0 && main < 3600e3 ? "var(--r)" : "";
+  const when = new Date(CLOSE).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  $("clocksub").textContent = now < CLOSE ? `closes ${when} (your time) · ${SNIPE / 60e3}m anti-snipe` : main > 0 ? "anti-snipe overtime: last item closes in" : "auction closed";
+  document.querySelectorAll(".end").forEach((el) => { const e = +el.dataset.end; el.textContent = e ? (e > CLOSE && now > CLOSE - SNIPE ? "⏱ ext " : "") + fmtLeft(e - now) : ""; });
+}
+
+// ---------------- actions ----------------
+function tw(n) { watch.has(n) ? watch.delete(n) : watch.add(n); LS.set(WKEY, [...watch]); render(); }
+function th(n) { openHist.has(n) ? openHist.delete(n) : openHist.add(n); render(); }
+function qb(n, d) { const it = ITEMS.find((i) => i.num === n); const el = document.querySelector(`input[data-n="${n}"]`); el.value = Math.max(it.bid, +el.value || 0) + d; el.focus(); }
+function bid(n) {
+  const it = ITEMS.find((i) => i.num === n), el = document.querySelector(`input[data-n="${n}"]`), amt = Number(el.value || it.bid + 1);
+  if (!ME.name || !ME.handle) { openMe(); return toast("Add your name + Discord handle first", "var(--y)"); }
+  if (!C.f) { openSetup(); return toast("Link the auction's Google Form first", "var(--y)"); }
+  if (!(amt > 0)) return toast("Enter a bid amount", "var(--y)");
+  const low = amt <= it.bid ? `<p style="color:var(--r)"><b>⚠ ${fmtMoney(amt)} is not higher than the current ${fmtMoney(it.bid)}.</b></p>` : "";
+  const closed = it.end && Date.now() > it.end ? `<p style="color:var(--r)"><b>⚠ This item looks closed.</b></p>` : "";
+  const ph = (PHOTOS[n] || [])[0];
+  $("dlg").innerHTML = `<h3>Confirm binding bid</h3>${ph ? `<img src="${esc(imgSz(ph, 300))}" style="width:120px;height:120px;object-fit:cover;border-radius:8px;float:right;margin-left:12px">` : ""}
+    <div><b>#${it.num} · ${esc(it.team)} ${esc(it.name)}</b></div><div class="small">${esc([it.type, it.size, it.notes].filter(Boolean).join(" · "))}</div>
+    <p style="font-size:28px;font-weight:800;margin:12px 0">${fmtMoney(amt)}</p><div class="small">as ${esc(ME.name)} / ${esc(ME.handle)}</div>${low}${closed}
+    <p class="small" style="clear:both">All bids are binding and all sales are final. Submitting fills in the auction's Google Form for you.</p>
+    <div class="dbtns"><button onclick="dlg.close()">Cancel</button><button class="pri" id="go">Place bid</button></div>`;
+  $("dlg").showModal(); $("go").onclick = () => { $("dlg").close(); send(it, amt, el); };
+}
+async function send(it, amt, el) {
+  toast(`Submitting ${fmtMoney(amt)} on #${it.num}…`, "var(--a)", 30000);
+  try {
+    const r = await fetch("/api/bid", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sheet: C.s, form: C.f, name: ME.name, handle: ME.handle, email: ME.email, num: it.num, amount: amt }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error);
+    if (el) el.value = ""; watch.add(it.num); LS.set(WKEY, [...watch]);
+    toast(`✓ Bid ${fmtMoney(amt)} on #${it.num} submitted. Watching for it in the sheet…`, "var(--g)", 8000);
+    const since = Date.now() - 120e3; let tries = 0;
+    const chk = async () => { await loadData(); const seen = BIDS.some((b) => b.num === it.num && b.amount === amt && (isMe(b.handle) || isMe(b.name)) && b.t > since - 3600e3);
+      if (seen) toast(`✓ Confirmed: your ${fmtMoney(amt)} bid on #${it.num} is in the sheet`, "var(--g)", 8000); else if (++tries < 8) setTimeout(chk, 6000); };
+    setTimeout(chk, 3000);
+  } catch (e) { toast("✗ " + e.message, "var(--r)", 10000); }
+}
+function openMe() {
+  $("dlg").innerHTML = `<h3>Your info</h3><p class="small">Used to fill the bid form and to spot your bids in the sheet. Saved in this browser. Bids you place through AutoBid are also logged for the site owner, same as the auction's own Google Form.</p>
+    <label>Name</label><input id="mN" value="${esc(ME.name)}" autocomplete="name">
+    <label>Discord handle (exactly as you use it in the auction)</label><input id="mH" value="${esc(ME.handle)}" autocomplete="username">
+    <label>Email (only if the form asks for one)</label><input id="mE" type="email" value="${esc(ME.email || "")}" autocomplete="email">
+    <label><input type="checkbox" id="mNot" style="width:auto" ${LS.get("notify", false) ? "checked" : ""}> Desktop notification when I'm outbid</label>
+    <div class="dbtns"><button onclick="dlg.close()">Cancel</button><button class="pri" onclick="saveMe()">Save</button></div>`;
+  $("dlg").showModal();
+}
+function saveMe() { ME = { name: $("mN").value.trim(), handle: $("mH").value.trim(), email: $("mE").value.trim() }; LS.set("me", ME);
+  const n = $("mNot").checked; LS.set("notify", n); if (n && "Notification" in window) Notification.requestPermission();
+  $("dlg").close(); first = true; banners(); render(); }
+function openSetup() {
+  const tabs = META ? META.tabs : [];
+  const opt = (sel) => tabs.map((t) => `<option value="${t.gid}" ${sel && sel.gid === t.gid ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+  const endLocal = CLOSE ? new Date(CLOSE - new Date(CLOSE).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+  $("dlg").innerHTML = `<h3>Auction setup</h3><p class="small">Point AutoBid at any auction run with a public Google Sheet + Google Form. Then hit 🔗 Share to send others a link.</p>
+    <label>Google Sheet link</label><input id="cS" value="https://docs.google.com/spreadsheets/d/${esc(C.s)}/edit">
+    <label>Google Form link (where bids are submitted)</label><input id="cF" value="${esc(C.f)}" placeholder="https://docs.google.com/forms/d/e/…/viewform">
+    <label>Google Photos album link (optional)</label><input id="cA" value="${esc(C.a)}" placeholder="https://photos.app.goo.gl/…">
+    ${tabs.length ? `<label>Items tab (current round)</label><select id="cIt">${opt(TABS && TABS.it)}</select><label>Bids tab (form responses)</label><select id="cBt">${opt(TABS && TABS.bt)}</select>` : ""}
+    <label>Close time (your local time; blank = read from sheet)</label><input id="cEnd" type="datetime-local" value="${C.end ? esc(endLocal) : ""}" placeholder="${esc(endLocal)}">
+    <label>Anti-snipe minutes (blank = read from sheet)</label><input id="cSn" type="number" value="${esc(C.snipe)}" placeholder="${SNIPE / 60e3}">
+    <label>Sheet time zone</label><input id="cTz" value="${esc(C.tz)}">
+    <div class="dbtns"><button onclick="location.href=location.pathname">Reset</button><button onclick="dlg.close()">Cancel</button><button class="pri" onclick="applySetup()">Load</button></div>`;
+  $("dlg").showModal();
+}
+function applySetup() {
+  const p = new URLSearchParams(); const sid = ($("cS").value.match(/\/d\/([A-Za-z0-9_-]{20,})/) || [, $("cS").value.trim()])[1];
+  if (sid && sid !== DEFAULTS.s) p.set("s", sid);
+  const f = $("cF").value.trim(), a = $("cA").value.trim();
+  if (f && !(sid === DEFAULTS.s && Object.values(DEFAULTS.forms).includes(f))) p.set("f", f);
+  if (a && !(sid === DEFAULTS.s && a === DEFAULTS.a)) p.set("a", a);
+  if (sid === C.s && $("cIt") && $("cIt").value !== pickTabsAuto().it.gid) p.set("it", $("cIt").value);
+  if (sid === C.s && $("cBt") && pickTabsAuto().bt && $("cBt").value !== pickTabsAuto().bt.gid) p.set("bt", $("cBt").value);
+  if ($("cEnd").value) p.set("end", new Date($("cEnd").value).toISOString());
+  if ($("cSn").value) p.set("snipe", $("cSn").value);
+  if ($("cTz").value.trim() && $("cTz").value.trim() !== DEFAULTS.tz) p.set("tz", $("cTz").value.trim());
+  location.search = p.toString();
+}
+function pickTabsAuto() { const s = [C.it, C.bt]; C.it = C.bt = ""; const r = pickTabs(); [C.it, C.bt] = s; return r; }
+async function share() {
+  const url = location.href;
+  try { if (navigator.share && matchMedia("(pointer:coarse)").matches) await navigator.share({ title: "AutoBid", url }); else { await navigator.clipboard.writeText(url); toast("Link copied: " + url, "var(--a)"); } }
+  catch { prompt("Copy this link:", url); }
+}
+// lightbox
+let lbList = [], lbI = 0, lbN = "";
+const lb = $("lb");
+function lbOpen(n) { lbList = PHOTOS[n] || []; if (!lbList.length) return; lbI = 0; lbN = n; lbShow(); lb.showModal(); }
+function lbShow() { const it = ITEMS.find((i) => i.num === lbN); $("lbImg").src = imgSz(lbList[lbI], 1600);
+  $("lbCap").textContent = `#${lbN} · ${it ? it.team + " " + it.name + " · " + it.type + " " + it.size : ""}  (${lbI + 1}/${lbList.length})`; }
+function lbGo(d) { lbI = (lbI + d + lbList.length) % lbList.length; lbShow(); }
+document.addEventListener("keydown", (e) => { if (!lb.open) return; if (e.key === "ArrowRight") lbGo(1); if (e.key === "ArrowLeft") lbGo(-1); });
+lb.addEventListener("click", (e) => { if (e.target === lb) lb.close(); });
+// misc
+function toast(m, c, ms = 6000) { const t = $("toast"); t.textContent = m; t.style.background = c; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), ms); }
+function beep() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch {} }
+function notify(m) { try { if (LS.get("notify", false) && Notification.permission === "granted" && document.hidden) new Notification("AutoBid", { body: m }); } catch {} }
+document.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filt = b.dataset.f; document.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b)); render(); }));
+$("q").oninput = render; $("size").onchange = render; $("sort").onchange = render;
+setInterval(tick, 1000);
+
+(async function start() {
+  banners();
+  try { await loadMeta(); } catch (e) { $("grid").innerHTML = `<div class="empty">Couldn't load the auction sheet: ${esc(e.message)}<br><br><button onclick="openSetup()">⚙ Auction setup</button></div>`; return; }
+  await loadData();
+  loadForm(); loadPhotos(); loadEpa();
+  setInterval(() => { if (!document.hidden) loadData(); }, 20000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(); });
+})();
+</script>
+</body></html>
