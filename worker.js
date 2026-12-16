@@ -42,10 +42,39 @@ export class BidLog extends DurableObject {
     super(ctx, env);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS bids (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, sheet TEXT, form TEXT,
       name TEXT, handle TEXT, num TEXT, option TEXT, amount REAL, ok INTEGER, error TEXT, country TEXT, city TEXT, ua TEXT)`);
+    try { ctx.storage.sql.exec("ALTER TABLE bids ADD COLUMN discord TEXT"); } catch {}
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS users (uid TEXT PRIMARY KEY, username TEXT, display TEXT, avatar TEXT,
+      data TEXT, created INTEGER, seen INTEGER)`);
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, uid TEXT, created INTEGER)");
   }
+  login(u) {
+    const now = Date.now();
+    this.ctx.storage.sql.exec(`INSERT INTO users (uid,username,display,avatar,data,created,seen) VALUES (?,?,?,?,'{}',?,?)
+      ON CONFLICT(uid) DO UPDATE SET username=excluded.username, display=excluded.display, avatar=excluded.avatar, seen=excluded.seen`,
+      u.uid, u.username, u.display, u.avatar, now, now);
+    const token = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    this.ctx.storage.sql.exec("INSERT INTO sessions (token,uid,created) VALUES (?,?,?)", token, u.uid, now);
+    return token;
+  }
+  logout(token) { this.ctx.storage.sql.exec("DELETE FROM sessions WHERE token = ?", token); }
+  me(token) {
+    if (!token) return null;
+    const r = this.ctx.storage.sql.exec(`SELECT u.* FROM sessions s JOIN users u ON u.uid = s.uid WHERE s.token = ?`, token).toArray()[0];
+    if (!r) return null;
+    this.ctx.storage.sql.exec("UPDATE users SET seen = ? WHERE uid = ?", Date.now(), r.uid);
+    let data = {}; try { data = JSON.parse(r.data || "{}"); } catch {}
+    return { uid: r.uid, username: r.username, display: r.display, avatar: r.avatar, data };
+  }
+  saveData(token, data) {
+    const r = this.ctx.storage.sql.exec("SELECT uid FROM sessions WHERE token = ?", token).toArray()[0];
+    if (!r) return false;
+    this.ctx.storage.sql.exec("UPDATE users SET data = ? WHERE uid = ?", JSON.stringify(data), r.uid);
+    return true;
+  }
+  users() { return this.ctx.storage.sql.exec("SELECT uid,username,display,avatar,data,created,seen FROM users ORDER BY seen DESC").toArray(); }
   add(r) {
-    this.ctx.storage.sql.exec("INSERT INTO bids (ts,sheet,form,name,handle,num,option,amount,ok,error,country,city,ua) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      r.ts, r.sheet, r.form, r.name, r.handle, r.num, r.option, r.amount, r.ok ? 1 : 0, r.error, r.country, r.city, r.ua);
+    this.ctx.storage.sql.exec("INSERT INTO bids (ts,sheet,form,name,handle,num,option,amount,ok,error,country,city,ua,discord) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      r.ts, r.sheet, r.form, r.name, r.handle, r.num, r.option, r.amount, r.ok ? 1 : 0, r.error, r.country, r.city, r.ua, r.discord || null);
   }
   list(limit = 2000) { return this.ctx.storage.sql.exec("SELECT * FROM bids ORDER BY id DESC LIMIT ?", limit).toArray(); }
   importRows(rows) {
@@ -255,11 +284,26 @@ async function albumPhotos(u) {
   return { title, count: photos.length, labeled: photos.some((p) => p.item), photos };
 }
 
+// ---------- Discord login ----------
+const SITE = "https://superbid.vortex1.dev";
+const cookie = (req, k) => ((req.headers.get("cookie") || "").match(new RegExp("(?:^|;\\s*)" + k + "=([^;]+)")) || [])[1] || "";
+const discordOn = (env) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET);
+const redirect = (to, cookies = []) => { const h = new Headers({ location: to, "cache-control": "no-store" }); for (const c of cookies) h.append("set-cookie", c); return new Response(null, { status: 302, headers: h }); };
+const safeBack = (b) => (typeof b === "string" && b.startsWith("/") && !b.startsWith("//") ? b : "/");
+
+// Old domain: hand the browser's saved stars/info (localStorage lives per domain) back to the new site.
+const MIGRATE_PAGE = `<!doctype html><meta charset="utf-8"><title>SuperBid</title><script>
+var d={};try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf("ab_")===0)d[k]=localStorage.getItem(k);}}catch(e){}
+var b=new URLSearchParams(location.search).get("back")||"/";if(b.charAt(0)!=="/"||b.charAt(1)==="/")b="/";
+location.replace("${SITE}"+b+"#ab_import="+encodeURIComponent(JSON.stringify(d)));
+</script>`;
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     // Old name: send autobid.vortex1.dev links (and in-flight API calls) to the new domain.
     if (url.hostname === "autobid.vortex1.dev") {
+      if (url.pathname === "/migrate") return new Response(MIGRATE_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       url.hostname = "superbid.vortex1.dev";
       return Response.redirect(url.toString(), req.method === "GET" || req.method === "HEAD" ? 301 : 308);
     }
@@ -269,6 +313,47 @@ export default {
         case "/":
         case "/index.html":
           return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+        case "/auth/login": {
+          if (!discordOn(env)) return fail("Discord login isn't set up yet", 503);
+          const state = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+          const back = safeBack(q("back"));
+          const au = new URL("https://discord.com/oauth2/authorize");
+          au.search = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", scope: "identify", prompt: "none",
+            redirect_uri: SITE + "/auth/callback", state }).toString();
+          return redirect(au.toString(), [`sb_state=${state}.${encodeURIComponent(back)}; Path=/auth; Max-Age=600; HttpOnly; Secure; SameSite=Lax`]);
+        }
+        case "/auth/callback": {
+          if (!discordOn(env)) return fail("Discord login isn't set up yet", 503);
+          const raw = cookie(req, "sb_state"), dot = raw.indexOf(".");
+          const st = dot > 0 ? raw.slice(0, dot) : "";
+          let back = "/"; try { back = safeBack(decodeURIComponent(raw.slice(dot + 1))); } catch {}
+          if (!q("code") || !st || q("state") !== st) return redirect(back + "#login=failed");
+          const tr = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "authorization_code",
+              code: q("code"), redirect_uri: SITE + "/auth/callback" }) });
+          const tok = await tr.json();
+          if (!tok.access_token) return redirect(back + "#login=failed");
+          const du = await (await fetch("https://discord.com/api/users/@me", { headers: { authorization: "Bearer " + tok.access_token } })).json();
+          if (!du.id) return redirect(back + "#login=failed");
+          const token = await logStub(env).login({ uid: du.id, username: du.username, display: du.global_name || du.username,
+            avatar: du.avatar ? `https://cdn.discordapp.com/avatars/${du.id}/${du.avatar}.png?size=64` : "" });
+          return redirect(back, [`sb_sess=${token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`, "sb_state=; Path=/auth; Max-Age=0"]);
+        }
+        case "/auth/logout": {
+          const t = cookie(req, "sb_sess"); if (t) await logStub(env).logout(t);
+          return redirect("/", ["sb_sess=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"]);
+        }
+        case "/api/me": {
+          const t = cookie(req, "sb_sess");
+          if (req.method === "PUT") {
+            const txt = await req.text();
+            if (txt.length > 50000) return fail("Too much data");
+            if (!t || !(await logStub(env).saveData(t, JSON.parse(txt)))) return fail("Not logged in", 401);
+            return json({ ok: true });
+          }
+          const user = t ? await logStub(env).me(t) : null;
+          return new Response(JSON.stringify({ discord: discordOn(env), user }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
         case "/api/meta": {
           const sheet = q("sheet");
           if (!ID.test(sheet)) return fail("Bad sheet id");
@@ -299,6 +384,8 @@ export default {
             name: String(body.name || "").slice(0, 80), handle: String(body.handle || "").slice(0, 80), num: String(body.num || "").slice(0, 8),
             option: "", amount: Number(body.amount) || 0, ok: false, error: null,
             country: (req.cf && req.cf.country) || "", city: (req.cf && req.cf.city) || "", ua: (req.headers.get("user-agent") || "").slice(0, 200) };
+          const sess = cookie(req, "sb_sess");
+          if (sess) { const u = await logStub(env).me(sess); if (u) rec.discord = u.username; }
           try {
             const res = await submitBid(body);
             rec.ok = true; rec.option = res.option;
@@ -335,6 +422,10 @@ export default {
           }
           if (req.method === "DELETE") { const id = parseInt(q("id"), 10); if (!(id > 0)) return fail("Bad id"); await logStub(env).remove(id); return json({ ok: true }); }
           return json({ bids: await logStub(env).list(5000) });
+        }
+        case "/api/admin/users": {
+          if (!keyOk(env, req.headers.get("x-admin-key"))) return fail("Wrong admin key", 401);
+          return json({ users: await logStub(env).users() });
         }
         default:
           return new Response("Not found", { status: 404 });

@@ -46,6 +46,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog labe
 .empty{padding:40px 16px;text-align:center;color:var(--m)}
 .small{font-size:12px;color:var(--m)}.mono{font-family:ui-monospace,monospace}
 @media (max-width:640px){header{position:static;gap:10px;padding:10px 8px}.stat{min-width:0;flex:1}.stats{width:100%}.bidbox button.p5{display:none}.clock{font-size:22px}.hbtn{margin-left:0}.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:0 8px 40px}.bar{padding:10px 8px}}
+#acctBtn img{width:20px;height:20px;border-radius:50%;vertical-align:-5px;margin-right:4px}
+#acctBtn.discord{background:#5865F2;border-color:#5865F2;color:#fff;font-weight:600}
 </style></head><body>
 <header id="hdr">
   <div class="brand">SuperBid<small id="title">loading…</small></div>
@@ -56,6 +58,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog labe
     <div class="stat"><span class="sub">You owe</span><b id="sCost">$0</b></div>
   </div>
   <div class="hbtn">
+    <button id="acctBtn" style="display:none"></button>
     <button id="meBtn" onclick="openMe()">👤 Your info</button>
     <button onclick="openSetup()">⚙ Auction</button>
     <button onclick="share()">🔗 Share</button>
@@ -91,9 +94,58 @@ const C = { s: P.get("s") || DEFAULTS.s, f: P.get("f") || "", a: P.get("a") || "
   tz: P.get("tz") || DEFAULTS.tz, end: P.get("end") || "", snipe: P.get("snipe") || "" };
 const isDefault = C.s === DEFAULTS.s;
 const LS = { get(k, d) { try { const v = localStorage.getItem("ab_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-             set(k, v) { try { localStorage.setItem("ab_" + k, JSON.stringify(v)); } catch {} } };
-let ME = LS.get("me", { name: "", handle: "", email: "" });
-const WKEY = "watch_" + C.s; let watch = new Set(LS.get(WKEY, []));
+             set(k, v) { try { localStorage.setItem("ab_" + k, JSON.stringify(v)); } catch {} if (/^(me|notify|watch_)/.test(k)) pushSoon(); } };
+// One-time: bring stars/info over from the old autobid.vortex1.dev (browsers keep saved data per domain).
+(() => {
+  const m = location.hash.match(/ab_import=([^&]*)/);
+  if (m) {
+    try { const d = JSON.parse(decodeURIComponent(m[1]));
+      for (const [k, v] of Object.entries(d)) { if (!/^ab_(me|notify|watch_.*)$/.test(k)) continue;
+        const cur = localStorage.getItem(k);
+        if (k.startsWith("ab_watch_")) localStorage.setItem(k, JSON.stringify([...new Set([...JSON.parse(cur || "[]"), ...JSON.parse(v)])]));
+        else if (cur == null) localStorage.setItem(k, v); }
+    } catch {}
+    try { localStorage.setItem("ab_migrated", "1"); } catch {}
+    history.replaceState(null, "", location.pathname + location.search);
+  } else {
+    let done = true; try { done = !!localStorage.getItem("ab_migrated"); if (!done) localStorage.setItem("ab_migrated", "1"); } catch {}
+    if (!done) location.replace("https://autobid.vortex1.dev/migrate?back=" + encodeURIComponent(location.pathname + location.search));
+  }
+})();
+// ---------------- Discord account sync ----------------
+let ACCT = { discord: false, user: null }, pushT = 0;
+function allLocal() { const watch = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i);
+  if (k.startsWith("ab_watch_")) watch[k.slice(9)] = JSON.parse(localStorage.getItem(k) || "[]"); } } catch {}
+  return { me: LS.get("me", null), notify: LS.get("notify", false), watch }; }
+function pushSoon() { if (!ACCT.user) return; clearTimeout(pushT);
+  pushT = setTimeout(() => fetch("/api/me", { method: "PUT", body: JSON.stringify(allLocal()) }).catch(() => {}), 800); }
+async function initAccount() {
+  try { ACCT = await (await fetch("/api/me", { cache: "no-store" })).json(); } catch { return; }
+  if (/login=failed/.test(location.hash)) { toast("Discord login failed, try again", "var(--r)", 6000); history.replaceState(null, "", location.pathname + location.search); }
+  const u = ACCT.user;
+  if (u) {
+    const d = u.data || {}, loc = allLocal();
+    const me = { name: "", handle: "", email: "", ...(d.me || {}) };
+    for (const k of ["name", "handle", "email"]) if (!me[k] && loc.me && loc.me[k]) me[k] = loc.me[k];
+    if (!me.handle) me.handle = u.username;
+    if (!me.name) me.name = u.display || "";
+    try { localStorage.setItem("ab_me", JSON.stringify(me)); localStorage.setItem("ab_notify", JSON.stringify(!!(d.notify || loc.notify)));
+      for (const sh of new Set([...Object.keys(d.watch || {}), ...Object.keys(loc.watch)]))
+        localStorage.setItem("ab_watch_" + sh, JSON.stringify([...new Set([...(d.watch || {})[sh] || [], ...loc.watch[sh] || []])])); } catch {}
+    ME = me; watch = new Set(LS.get(WKEY, []));
+    pushSoon(); first = true; banners(); if (ITEMS.length) render();
+  }
+  acctBtn();
+}
+function acctBtn() {
+  const u = ACCT.user, b = $("acctBtn");
+  if (u) { b.style.display = ""; b.innerHTML = `${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : "👤"} ${esc(u.display || u.username)}`; b.onclick = openMe; $("meBtn").style.display = "none"; }
+  else if (ACCT.discord) { b.style.display = ""; b.innerHTML = "Log in with Discord"; b.className = "discord"; b.onclick = login; }
+  else b.style.display = "none";
+}
+function login() { location.href = "/auth/login?back=" + encodeURIComponent(location.pathname + location.search); }
+var ME = LS.get("me", { name: "", handle: "", email: "" });
+const WKEY = "watch_" + C.s; var watch = new Set(LS.get(WKEY, []));
 
 // ---------------- state ----------------
 let EPA = {}, EPAYEAR = 0, EPASRC = "", META = null, FORM = null, ITEMS = [], BIDS = [], RULES = "", CLOSE = 0, SNIPE = 3600e3, PHOTOS = {}, ALLPH = [];
@@ -340,7 +392,10 @@ async function send(it, amt, el) {
   } catch (e) { toast("✗ " + e.message, "var(--r)", 10000); }
 }
 function openMe() {
-  $("dlg").innerHTML = `<h3>Your info</h3><p class="small">Used to fill the bid form and to spot your bids in the sheet. Saved in this browser. Bids you place through SuperBid are also logged for the site owner, same as the auction's own Google Form.</p>
+  const u = ACCT.user;
+  const acct = u ? `<p class="small">Logged in with Discord as <b>@${esc(u.username)}</b>. Your info and ★ stars are saved to your account and follow you to any device. <a href="/auth/logout">Log out</a></p>`
+    : ACCT.discord ? `<p><button class="discord" id="acctBtn2" onclick="login()" style="background:#5865F2;color:#fff;border-color:#5865F2;font-weight:600">Log in with Discord</button> <span class="small">to save your stars and info across devices.</span></p>` : "";
+  $("dlg").innerHTML = `<h3>Your info</h3>${acct}<p class="small">Used to fill the bid form and to spot your bids in the sheet.${u ? "" : " Saved in this browser."} Bids you place through SuperBid are also logged for the site owner, same as the auction's own Google Form.</p>
     <label>Name</label><input id="mN" value="${esc(ME.name)}" autocomplete="name">
     <label>Discord handle (exactly as you use it in the auction)</label><input id="mH" value="${esc(ME.handle)}" autocomplete="username">
     <label>Email (only if the form asks for one)</label><input id="mE" type="email" value="${esc(ME.email || "")}" autocomplete="email">
@@ -403,6 +458,7 @@ $("q").oninput = render; $("size").onchange = render; $("sort").onchange = rende
 setInterval(tick, 1000);
 
 (async function start() {
+  await initAccount();
   banners();
   try { await loadMeta(); } catch (e) { $("grid").innerHTML = `<div class="empty">Couldn't load the auction sheet: ${esc(e.message)}<br><br><button onclick="openSetup()">⚙ Auction setup</button></div>`; return; }
   await loadData();

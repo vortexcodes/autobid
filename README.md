@@ -23,3 +23,13 @@ The old address, autobid.vortex1.dev, redirects here.
 ## Deploy
 Needs a Cloudflare API token with Workers Scripts Edit + Workers Routes Edit for the account/zone.
 The admin key is a Worker secret named `ADMIN_KEY` (not stored in this repo).
+
+## Discord login
+
+Logging in with Discord saves each person's info and ★ stars to their account (stored in the `BidLog` Durable Object), so they follow them across devices and browsers. To turn it on:
+
+1. Create an application at https://discord.com/developers/applications.
+2. Under **OAuth2**, add the redirect `https://superbid.vortex1.dev/auth/callback`.
+3. In Cloudflare (**Workers & Pages → superbid → Settings → Variables and Secrets**), add two **Secrets**: `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`.
+
+Until both are set, the login button stays hidden and the site works as before. The `autobid.vortex1.dev/migrate` page copies stars saved under the old domain over to the new one, one time per browser.

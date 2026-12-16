@@ -100,7 +100,7 @@ function render() {
   for (const b of winning) U[norm(b.handle) || norm(b.name)].win++;
   $("users").innerHTML = Object.values(U).sort((a, b) => b.last - a.last).map((u) => `<tr><td><b>${esc(u.handle)}</b> <span class="m">${esc(u.name)}</span></td><td>${u.n}</td><td>${u.items.size}</td><td>${fm(u.total)}</td><td>${u.win}</td><td>${when(u.last)}</td><td class="m">${esc(u.where)}</td></tr>`).join("")
     || `<tr><td colspan="7" class="m">No bids through SuperBid yet.</td></tr>`;
-  $("rows").innerHTML = rows.map((b) => { const st = status(b); return `<tr><td>${when(b.ts)}</td><td><b>${esc(b.handle)}</b> <span class="m">${esc(b.name)}</span></td>
+  $("rows").innerHTML = rows.map((b) => { const st = status(b); return `<tr><td>${when(b.ts)}</td><td><b>${esc(b.handle)}</b> <span class="m">${esc(b.name)}</span>${b.discord ? ` <span class="m" title="Logged in with Discord">✓@${esc(b.discord)}</span>` : ""}</td>
     <td class="wrapok">#${esc(b.num)} <span class="m">${esc(b.option || (NOW[b.sheet]?.items[String(b.num).padStart(3, "0")]?.label) || "")}</span></td><td><b>${fm(b.amount)}</b></td>
     <td>${b.ok ? '<span class="ok">✓ sent</span>' : `<span class="bad">✗</span> <span class="m">${esc(b.error)}</span>`}</td><td>${st.html}</td><td class="m">${esc([b.city, b.country].filter(Boolean).join(", "))}</td><td><button title="Delete this log entry" style="padding:2px 8px" onclick="del(${b.id})">✕</button></td></tr>`; }).join("")
     || `<tr><td colspan="8" class="m">Nothing matches.</td></tr>`;
@@ -110,7 +110,7 @@ async function del(id) {
   await fetch("/api/admin/bids?id=" + id, { method: "DELETE", headers: { "x-admin-key": KEY } }); load();
 }
 function csv() {
-  const cols = ["ts", "name", "handle", "num", "option", "amount", "ok", "error", "city", "country", "sheet", "form"];
+  const cols = ["ts", "name", "handle", "discord", "num", "option", "amount", "ok", "error", "city", "country", "sheet", "form"];
   const out = [cols.join(",")].concat(BIDS.map((b) => cols.map((c) => { let v = c === "ts" ? new Date(b.ts).toISOString() : b[c] ?? ""; v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out.join("\n")], { type: "text/csv" })); a.download = "superbid-bids.csv"; a.click();
 }
