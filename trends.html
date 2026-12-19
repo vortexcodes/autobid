@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SuperBid trends</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%233fb950'/><path d='M9 22l5-12 4 8 2-4 3 8' stroke='%23000' stroke-width='3' fill='none' stroke-linejoin='round' stroke-linecap='round'/></svg>">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0d1117;--p:#161b22;--p2:#1f2630;--b:#2b3340;--t:#e6edf3;--m:#8b949e;--a:#58a6ff;--grid:#2b334066;color-scheme:dark;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f6f8fa;--p:#fff;--p2:#eef1f4;--b:#d0d7de;--t:#1f2328;--m:#59636e;--a:#0969da;--grid:#d0d7de88;color-scheme:light;
+  --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--t);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--a)}button,input,select{font:inherit;color:var(--t);background:var(--p2);border:1px solid var(--b);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button.on{background:var(--a);border-color:var(--a);color:#fff}
+header{background:var(--p);border-bottom:1px solid var(--b);padding:12px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:800;font-size:17px}.brand small{display:block;font-weight:400;color:var(--m);font-size:12px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.tile{background:var(--p);border:1px solid var(--b);border-radius:10px;padding:10px 14px}.tile .k{color:var(--m);font-size:12px}.tile .v{font-size:24px;font-weight:800}
+.card{background:var(--p);border:1px solid var(--b);border-radius:10px;padding:14px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 2px}.card .sub{color:var(--m);font-size:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.cv{position:relative;height:340px}
+.legend{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--b);border-radius:999px;padding:3px 6px 3px 10px;background:var(--p2);font-size:13px}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block}.chip button{border:0;background:none;padding:0 4px;color:var(--m)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--b)}th{color:var(--m);font-weight:600;cursor:pointer;user-select:none}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.pick td{background:color-mix(in srgb,var(--a) 10%,transparent)}tbody tr{cursor:pointer}tbody tr:hover td{background:var(--p2)}
+.tw{max-height:420px;overflow:auto}
+.m{color:var(--m)}.empty{padding:40px;text-align:center;color:var(--m)}
+@media (max-width:640px){main{padding:10px}.cv{height:260px}.tile .v{font-size:20px}}
+</style></head><body>
+<header>
+  <div class="brand">SuperBid<small id="title">Trends · loading…</small></div>
+  <a href="/" id="back" style="margin-left:auto">← Back to bidding</a>
+</header>
+<main>
+  <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <h2>Total money bid over time</h2>
+    <div class="sub">Sum of every item's highest bid at each moment. Rounds are lined up by days since their first bid.</div>
+    <div class="row" id="xmode"><button data-x="rel" class="on">Days since round opened</button><button data-x="abs">Calendar dates</button></div>
+    <div class="cv"><canvas id="cTotal"></canvas></div>
+  </div>
+  <div class="card">
+    <h2>Item prices over time</h2>
+    <div class="sub">Highest bid on each item as it changed. Pick up to 8 items from the table below (click a row).</div>
+    <div class="row">
+      <select id="round"></select>
+      <input type="search" id="q" placeholder="Search team, item, #…" style="flex:1;min-width:160px;max-width:300px">
+      <button id="top5">Top 5 by price</button><button id="clear">Clear</button>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="cv"><canvas id="cItems"></canvas></div>
+    <div class="tw" style="margin-top:12px"><table><thead><tr><th data-s="num">#</th><th data-s="name">Item</th><th data-s="bids" class="n">Bids</th><th data-s="first" class="n">Opening bid</th><th data-s="price" class="n">Current / final</th><th data-s="last" class="n">Last bid</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+  <div class="m small" id="foot"></div>
+</main>
+<script>
+const SHEET = new URLSearchParams(location.search).get("s") || "13hZdUaeWB10jVF0LVG0GtfWD18DEoNh9TR4v1B4gj_E";
+const TZ = new URLSearchParams(location.search).get("tz") || "America/Chicago";
+if (location.search) document.getElementById("back").href = "/" + location.search;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $$ = (n) => "$" + (Number.isInteger(n) ? n.toLocaleString() : n.toFixed(2));
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const api = async (u) => { const r = await fetch(u); const t = await r.text(); if (!r.ok) { let e = t; try { e = JSON.parse(t).error; } catch {} throw new Error(e); } return t; };
+
+function parseCSV(t) { const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); } return rows; }
+function tzOff(tz, ms) { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms) / 60000; }
+function parseTs(s) { const m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):?(\d{2})?/); if (!m) return 0;
+  const g = Date.UTC(+m[3], m[1] - 1, +m[2], +m[4], +m[5], +(m[6] || 0)); const t = g - tzOff(TZ, g) * 60000; return g - tzOff(TZ, t) * 60000; }
+const money = (s) => { const m = String(s || "").replace(/,/g, "").match(/\d+(\.\d+)?/); return m ? +m[0] : 0; };
+
+// ---------- load every round + its bid log ----------
+let ROUNDS = [];
+async function loadRound(tab, rn, tabs) {
+  const items = {}, rows = parseCSV(await api(`/api/csv?sheet=${SHEET}&gid=${tab.gid}`));
+  const hi = rows.findIndex((r) => r.some((c) => /item/i.test(c)) && r.some((c) => /bid/i.test(c)));
+  if (hi >= 0) { const H = rows[hi].map((c) => c.toLowerCase()), col = (re) => H.findIndex((c) => re.test(c));
+    const cN = col(/item/), cT = col(/team/), cY = col(/type/), cS = col(/size/), cB = col(/current/);
+    for (const r of rows.slice(hi + 1)) { const n = (r[cN] || "").trim(); if (!/^\d+$/.test(n)) continue;
+      items[n.padStart(3, "0")] = { num: n.padStart(3, "0"), name: [r[cT], r[cY], r[cS]].filter((x) => x && !/^n\/?a$/i.test(x)).join(" "), sheetBid: cB >= 0 ? money(r[cB]) : 0 }; } }
+  const names = [`Bids_R${rn}`, `Bids R${rn}`, `Round ${rn} Bids`, ...(rn === "1" ? ["Bids", "Form Responses 1"] : [])];
+  const bt = tabs.find((t) => new RegExp("^bids.*r(ound)?\\s*_?" + rn + "\\b", "i").test(t.name));
+  let txt = "";
+  if (bt) txt = await api(`/api/csv?sheet=${SHEET}&gid=${bt.gid}`).catch(() => "");
+  for (const n of names) { if (/timestamp/i.test(txt.split("\n")[0])) break; txt = await api(`/api/csv?sheet=${SHEET}&name=${encodeURIComponent(n)}`).catch(() => ""); }
+  if (!/timestamp/i.test(txt.split("\n")[0])) return null;
+  const br = parseCSV(txt), H = br[0].map((c) => c.toLowerCase());
+  const cI = H.findIndex((c) => /bid on|item/.test(c)), cA = H.findIndex((c) => /my bid|amount|bid is|^bid$/.test(c) && !/binding|understand|agree|final/.test(c));
+  const bids = br.slice(1).map((r) => ({ t: parseTs(r[0]), num: ((r[cI] || "").match(/^\s*(\d+)/) || [])[1], v: money(r[cA]) }))
+    .filter((b) => b.t && b.num && b.v > 0).map((b) => ({ ...b, num: b.num.padStart(3, "0") })).sort((a, b) => a.t - b.t);
+  // replay: each item's highest bid so far, and the running total
+  const high = {}, series = {}, total = []; let sum = 0;
+  for (const b of bids) {
+    const it = items[b.num] || (items[b.num] = { num: b.num, name: "", sheetBid: 0 });
+    it.bids = (it.bids || 0) + 1; it.last = b.t;
+    if (b.v <= (high[b.num] || 0)) continue;
+    if (!high[b.num]) it.first = b.v;
+    sum += b.v - (high[b.num] || 0); high[b.num] = b.v;
+    (series[b.num] = series[b.num] || []).push({ x: b.t, y: b.v });
+    total.push({ x: b.t, y: sum, num: b.num, v: b.v });
+  }
+  for (const it of Object.values(items)) it.price = high[it.num] || 0;
+  return { rn, name: tab.name, items, series, total, start: bids.length ? bids[0].t : 0, end: bids.length ? bids[bids.length - 1].t : 0, nBids: bids.length, sum };
+}
+
+// ---------- charts ----------
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+let cT, cI, XMODE = "rel", PICK = [], ROUND = null, SORT = { k: "price", d: -1 };
+const SLOTS = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"];
+const colorOf = {}; // item key -> slot (sticky; color follows the item)
+const dt = (t, o) => new Date(t).toLocaleString([], o || { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function baseOpts(xTick, tipTitle) {
+  const tc = css("--m"), gc = css("--grid");
+  return { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "nearest", axis: "x", intersect: false },
+    plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle } } },
+    scales: { x: { type: "linear", ticks: { color: tc, callback: xTick, maxTicksLimit: 8 }, grid: { color: gc }, border: { color: gc } },
+              y: { beginAtZero: true, ticks: { color: tc, callback: (v) => "$" + v.toLocaleString() }, grid: { color: gc }, border: { display: false } } } };
+}
+const line = (label, data, color, extra) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: css("--p"), stepped: "before", ...extra });
+
+function drawTotal() {
+  const DAY = 864e5;
+  const ds = ROUNDS.map((r, i) => {
+    const pts = [{ x: r.start, y: 0 }, ...r.total, { x: Math.min(Date.now(), r.closeAt || Date.now()), y: r.sum }]
+      .map((p) => ({ ...p, raw: p.x, x: XMODE === "rel" ? (p.x - r.start) / DAY : p.x }));
+    return line(`Round ${r.rn}`, pts, css(SLOTS[i]));
+  });
+  const xTick = XMODE === "rel" ? (v) => "Day " + (Math.round(v * 10) / 10) : (v) => dt(v, { month: "short", day: "numeric" });
+  const o = baseOpts(xTick, (it) => dt(it[0].raw.raw));
+  o.plugins.tooltip.callbacks.label = (c) => { const p = c.raw; return ` ${c.dataset.label}: ${$$(p.y)}${p.num ? `  (#${p.num} → ${$$(p.v)})` : ""}`; };
+  if (XMODE === "rel") o.scales.x.min = 0;
+  // direct labels at line ends (≤4 series)
+  o.plugins.endLabels = true; o.layout = { padding: { right: 70 } };
+  if (cT) cT.destroy();
+  cT = new Chart($("cTotal"), { type: "line", data: { datasets: ds }, options: o, plugins: [endLabels] });
+}
+const endLabels = { id: "endLabels", afterDatasetsDraw(ch) {
+  const { ctx } = ch; ctx.save(); ctx.font = "600 12px " + Chart.defaults.font.family; ctx.textBaseline = "middle";
+  const placed = [];
+  ch.data.datasets.forEach((d, i) => { const m = ch.getDatasetMeta(i); if (m.hidden || !m.data.length) return; const p = m.data[m.data.length - 1];
+    let y = p.y; for (const q of placed) if (Math.abs(q - y) < 15) y = q + 15; placed.push(y);
+    ctx.fillStyle = css("--t"); ctx.fillText(`${d.label} ${$$(d.data[d.data.length - 1].y)}`, p.x + 6, y); });
+  ctx.restore(); } };
+
+function drawItems() {
+  const r = ROUND; if (!r) return;
+  const now = Math.min(Date.now(), r.closeAt || Date.now());
+  const ds = PICK.map((n) => { const it = r.items[n], s = r.series[n] || [];
+    const pts = s.length ? [...s, { x: now, y: s[s.length - 1].y }] : [];
+    return line(`#${n} ${it.name}`, pts, css(SLOTS[colorOf[r.rn + ":" + n]])); });
+  const o = baseOpts((v) => dt(v, { month: "short", day: "numeric" }), (it) => dt(it[0].parsed.x));
+  o.interaction = { mode: "nearest", intersect: false };
+  o.plugins.tooltip.callbacks.label = (c) => ` ${c.dataset.label}: ${$$(c.parsed.y)}`;
+  o.scales.x.min = r.start; o.scales.x.max = now;
+  if (cI) cI.destroy();
+  cI = new Chart($("cItems"), { type: "line", data: { datasets: ds }, options: o });
+  $("legend").innerHTML = PICK.length ? PICK.map((n) => `<span class="chip"><i style="background:var(${SLOTS[colorOf[r.rn + ":" + n]]})"></i>#${n} ${esc(r.items[n].name)} · <b>${$$(r.items[n].price)}</b><button onclick="toggle('${n}')" aria-label="Remove">✕</button></span>`).join("")
+    : `<span class="m">No items picked. Click rows in the table below.</span>`;
+}
+function toggle(n) {
+  const k = ROUND.rn + ":" + n, i = PICK.indexOf(n);
+  if (i >= 0) { PICK.splice(i, 1); delete colorOf[k]; }
+  else { if (PICK.length >= 8) return alert("Up to 8 items at a time. Remove one first.");
+    const used = new Set(PICK.map((p) => colorOf[ROUND.rn + ":" + p])); colorOf[k] = [0, 1, 2, 3, 4, 5, 6, 7].find((s) => !used.has(s)); PICK.push(n); }
+  drawItems(); table();
+}
+function table() {
+  const q = $("q").value.trim().toLowerCase();
+  const list = Object.values(ROUND.items).filter((it) => !q || `#${it.num} ${it.name}`.toLowerCase().includes(q))
+    .sort((a, b) => { const x = a[SORT.k] ?? 0, y = b[SORT.k] ?? 0; return (typeof x === "string" ? x.localeCompare(y) : x - y) * SORT.d; });
+  $("rows").innerHTML = list.map((it) => `<tr class="${PICK.includes(it.num) ? "pick" : ""}" onclick="toggle('${it.num}')"><td>${PICK.includes(it.num) ? `<i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(${SLOTS[colorOf[ROUND.rn + ":" + it.num]]});margin-right:5px"></i>` : ""}${it.num}</td><td>${esc(it.name)}</td>
+    <td class="n">${it.bids || 0}</td><td class="n">${it.first ? $$(it.first) : "—"}</td><td class="n"><b>${it.price ? $$(it.price) : "—"}</b></td><td class="n m">${it.last ? dt(it.last) : "—"}</td></tr>`).join("")
+    || `<tr><td colspan="6" class="m">No items match.</td></tr>`;
+}
+function top5() { PICK = []; for (const k of Object.keys(colorOf)) delete colorOf[k];
+  Object.values(ROUND.items).sort((a, b) => b.price - a.price).slice(0, 5).forEach((it) => toggle(it.num)); }
+function setRound(rn) { ROUND = ROUNDS.find((r) => r.rn === rn); top5(); }
+
+(async () => {
+  try {
+    const meta = JSON.parse(await api("/api/meta?sheet=" + SHEET));
+    $("title").textContent = "Trends · " + (meta.title || "Auction");
+    const tabs = meta.tabs, rtabs = tabs.filter((t) => /round\s*\d+/i.test(t.name) && !/begins|starts|upcoming/i.test(t.name));
+    ROUNDS = (await Promise.all(rtabs.map((t) => loadRound(t, t.name.match(/round\s*(\d+)/i)[1], tabs).catch(() => null)))).filter((r) => r && r.nBids);
+    if (!ROUNDS.length) throw new Error("No bid logs found for this auction");
+    ROUNDS.sort((a, b) => a.rn - b.rn);
+    for (const r of ROUNDS) if (/ended|closed/i.test(r.name)) r.closeAt = r.end;
+    $("tiles").innerHTML = ROUNDS.map((r) => `<div class="tile"><div class="k">Round ${r.rn} ${/ended|closed/i.test(r.name) ? "final" : "so far"}</div><div class="v">${$$(r.sum)}</div><div class="k">${r.nBids} bids · ${Object.keys(r.series).length} items</div></div>`).join("")
+      + `<div class="tile"><div class="k">All rounds</div><div class="v">${$$(ROUNDS.reduce((s, r) => s + r.sum, 0))}</div><div class="k">${ROUNDS.reduce((s, r) => s + r.nBids, 0)} bids</div></div>`;
+    $("round").innerHTML = ROUNDS.map((r) => `<option value="${r.rn}">${esc(r.name)}</option>`).join("");
+    const cur = ROUNDS[ROUNDS.length - 1]; $("round").value = cur.rn; setRound(cur.rn);
+    drawTotal();
+    $("round").onchange = () => setRound($("round").value);
+    $("q").oninput = table; $("top5").onclick = top5; $("clear").onclick = () => { PICK = []; for (const k of Object.keys(colorOf)) delete colorOf[k]; drawItems(); table(); };
+    document.querySelectorAll("#xmode button").forEach((b) => b.onclick = () => { XMODE = b.dataset.x; document.querySelectorAll("#xmode button").forEach((x) => x.classList.toggle("on", x === b)); drawTotal(); });
+    document.querySelectorAll("th[data-s]").forEach((th) => th.onclick = () => { const k = th.dataset.s; SORT = { k, d: SORT.k === k ? -SORT.d : (k === "num" || k === "name" ? 1 : -1) }; table(); });
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawTotal(); drawItems(); });
+    $("foot").textContent = "Totals replay the bid log: a bid counts only if it beats that item's high bid at the time. Times are your local time.";
+  } catch (e) { document.querySelector("main").innerHTML = `<div class="empty">Couldn't load trends: ${esc(e.message)}</div>`; }
+})();
+</script>
+</body></html>

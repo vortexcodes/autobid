@@ -4,6 +4,7 @@
 import { DurableObject } from "cloudflare:workers";
 import PAGE from "./index.html";
 import ADMIN_PAGE from "./admin.html";
+import TRENDS_PAGE from "./trends.html";
 import LABELS_TXT from "./labels.txt";
 import EPA_TXT from "./epa.txt";
 // 2026 season EPA snapshot (Statbotics via the BREAD 5940 mirror), used when the Statbotics API is down.
@@ -412,6 +413,8 @@ export default {
           });
           return json(data, 200, 3600);
         }
+        case "/trends":
+          return new Response(TRENDS_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
         case "/admin":
           return new Response(ADMIN_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" } });
         case "/api/admin/bids": {
