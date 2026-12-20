@@ -7,7 +7,8 @@ The old address, autobid.vortex1.dev, redirects here.
 - Live countdown with anti-snipe, item cards with photos, "winning / outbid" tracking per user
 - One-click binding bids (the Worker fills in the auction's Google Form)
 - Sort by team EPA (Statbotics, with a 2026 snapshot fallback)
-- `/admin`: log of every bid placed through SuperBid (needs the admin key)
+- Card photos flip (arrows, dots, swipe) so you can see the back of shirts; lightbox has thumbnails
+- `/admin` (🛠 Admin button in the header): log of every bid placed through SuperBid (needs the admin key)
 
 ## Files
 | File | What |

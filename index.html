@@ -25,6 +25,12 @@ header{position:sticky;top:0;z-index:20;background:var(--p);border-bottom:1px so
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .tag{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.7);color:#fff;font:600 12px ui-monospace,monospace;padding:2px 7px;border-radius:6px}
 .cnt{position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,.7);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px}
+.pn{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.6);border:0;color:#fff;font-size:22px;line-height:1;padding:10px 11px;border-radius:8px;opacity:0;transition:opacity .15s}
+.pn.l{left:6px}.pn.r{right:6px}.ph:hover .pn{opacity:1}@media (hover:none){.pn{opacity:.85;padding:8px 9px}}
+.dots{position:absolute;bottom:10px;right:10px;display:flex;gap:5px}.dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.45);box-shadow:0 0 2px #000}.dots i.on{background:#fff}
+#lb .thumbs{position:absolute;bottom:8px;left:0;right:0;display:flex;gap:6px;justify-content:center}#lb .thumbs img{position:static;width:54px;height:54px;object-fit:cover;border-radius:6px;opacity:.5;cursor:pointer;border:2px solid transparent}#lb .thumbs img.on{opacity:1;border-color:#fff}
+#lb.multi img#lbImg{inset:50px 60px 74px;height:calc(100% - 124px)}
+a.btn{display:inline-block;text-decoration:none;color:var(--t);background:var(--p2);border:1px solid var(--b);border-radius:7px;padding:7px 10px}a.btn:hover{border-color:var(--a)}
 .star{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.55);border:0;color:#fff;font-size:18px;line-height:1;padding:5px 8px;border-radius:8px}.star.on{color:#f2cc60}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}.pw{background:var(--g)}.pl{background:var(--r)}.pe{background:var(--y)}
 .body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
@@ -63,6 +69,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog labe
     <button onclick="openSetup()">⚙ Auction</button>
     <button onclick="location.href='/trends'+location.search">📈 Trends</button>
     <button onclick="share()">🔗 Share</button>
+    <a class="btn" href="/admin" title="Bid log (needs admin key)">🛠 Admin</a>
   </div>
 </header>
 <div id="banners"></div>
@@ -76,7 +83,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog labe
 <div class="grid" id="grid"><div class="empty">Loading auction…</div></div>
 
 <dialog id="dlg"></dialog>
-<dialog id="lb"><div class="cap" id="lbCap"></div><img id="lbImg" alt=""><button class="nav" style="left:8px" onclick="lbGo(-1)">‹</button><button class="nav" style="right:8px" onclick="lbGo(1)">›</button><button class="x" onclick="lb.close()">✕</button></dialog>
+<dialog id="lb"><div class="cap" id="lbCap"></div><img id="lbImg" alt=""><button class="nav" style="left:8px" onclick="lbGo(-1)">‹</button><button class="nav" style="right:8px" onclick="lbGo(1)">›</button><button class="x" onclick="lb.close()">✕</button><div class="thumbs" id="lbTh"></div></dialog>
 <div id="toast"></div>
 
 <script>
@@ -331,13 +338,10 @@ function render() {
   tick();
 }
 function card(it) {
-  const ph = PHOTOS[it.num] || [];
   const status = it.win ? `<span class="pill pw">WINNING</span>` : it.lost ? `<span class="pill pl">OUTBID</span> <span class="small">you bid ${fmtMoney(it.myMax)}</span>` : "";
   const hist = openHist.has(it.num) ? `<div class="hist">${it.hist.length ? it.hist.slice(0, 15).map((b) => `<div><span>${esc(b.handle || b.name)}</span><b>${fmtMoney(b.amount)}</b><span>${ago(b.t)}</span></div>`).join("") : "No bids logged"}</div>` : "";
   return `<div class="card ${it.win ? "win" : it.lost ? "lost" : ""}">
-    <div class="ph" onclick="lbOpen('${it.num}')">${ph.length ? `<img loading="lazy" src="${esc(imgSz(ph[0], 480))}" alt="">` : "no photo"}
-      <span class="tag">#${it.num}</span>${ph.length > 1 ? `<span class="cnt">${ph.length} photos</span>` : ""}
-      <button class="star ${watch.has(it.num) ? "on" : ""}" onclick="event.stopPropagation();tw('${it.num}')" title="Watch">★</button></div>
+    <div class="ph" data-ph="${it.num}" onclick="lbOpen('${it.num}')" onpointerenter="pre('${it.num}')">${phHtml(it.num)}</div>
     <div class="body">
       <div class="team">${esc(it.team)} <span>${esc(it.name)}</span>${it.epa != null ? `<span class="epa" title="${esc(EPASRC)} · ${EPAYEAR} season EPA${/\D\d/.test(it.team) ? " (best team on this item)" : ""}">EPA ${it.epa}</span>` : ""}</div>
       <div class="meta">${esc([it.type, it.size, it.notes].filter(Boolean).join(" · "))}</div>
@@ -349,6 +353,27 @@ function card(it) {
         <button onclick="qb('${it.num}',1)">+1</button><button class="p5" onclick="qb('${it.num}',5)">+5</button><button class="pri" onclick="bid('${it.num}')">Bid</button></div>
     </div></div>`;
 }
+// Card photo: current index per item, arrows/dots/swipe to see the back or other photos.
+const CARDI = {};
+function phHtml(n) {
+  const ph = PHOTOS[n] || [], k = ph.length, i = k ? (CARDI[n] || 0) % k : 0;
+  return (k ? `<img loading="lazy" src="${esc(imgSz(ph[i], 480))}" alt="">` : "no photo") + `<span class="tag">#${n}</span>`
+    + (k > 1 ? `<span class="cnt">${i + 1}/${k}${i ? "" : " · › back"}</span><span class="dots">${ph.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</span>`
+      + `<button class="pn l" onclick="event.stopPropagation();cg('${n}',-1)" title="Previous photo">‹</button><button class="pn r" onclick="event.stopPropagation();cg('${n}',1)" title="Next photo (back)">›</button>` : "")
+    + `<button class="star ${watch.has(n) ? "on" : ""}" onclick="event.stopPropagation();tw('${n}')" title="Watch">★</button>`;
+}
+function phRefresh(n) { const b = document.querySelector(`.ph[data-ph="${n}"]`); if (b) b.innerHTML = phHtml(n); }
+function cg(n, d) { const k = (PHOTOS[n] || []).length; if (k < 2) return; CARDI[n] = ((CARDI[n] || 0) + d + k) % k; phRefresh(n); }
+function pre(n) { (PHOTOS[n] || []).slice(1, 4).forEach((u) => { const im = new Image(); im.src = imgSz(u, 480); }); }
+// swipe left/right on a card photo or in the lightbox
+let sx = 0, sy = 0, swiped = false;
+document.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; swiped = false; }, { passive: true });
+document.addEventListener("touchend", (e) => {
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+  if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (lb.open) { lbGo(dx < 0 ? 1 : -1); swiped = true; return; }
+  const box = e.target.closest && e.target.closest(".ph[data-ph]"); if (box) { cg(box.dataset.ph, dx < 0 ? 1 : -1); swiped = true; setTimeout(() => (swiped = false), 400); }
+}, { passive: true });
 function tick() {
   const now = Date.now();
   if (!CLOSE) { $("clock").textContent = "—"; $("clocksub").textContent = "close time unknown · set it in ⚙ Auction"; return; }
@@ -444,10 +469,13 @@ async function share() {
 // lightbox
 let lbList = [], lbI = 0, lbN = "";
 const lb = $("lb");
-function lbOpen(n) { lbList = PHOTOS[n] || []; if (!lbList.length) return; lbI = 0; lbN = n; lbShow(); lb.showModal(); }
+function lbOpen(n) { if (swiped) { swiped = false; return; } lbList = PHOTOS[n] || []; if (!lbList.length) return; lbN = n; lbI = (CARDI[n] || 0) % lbList.length; lbShow(); lb.showModal(); }
 function lbShow() { const it = ITEMS.find((i) => i.num === lbN); $("lbImg").src = imgSz(lbList[lbI], 1600);
-  $("lbCap").textContent = `#${lbN} · ${it ? it.team + " " + it.name + " · " + it.type + " " + it.size : ""}  (${lbI + 1}/${lbList.length})`; }
-function lbGo(d) { lbI = (lbI + d + lbList.length) % lbList.length; lbShow(); }
+  $("lbCap").textContent = `#${lbN} · ${it ? it.team + " " + it.name + " · " + it.type + " " + it.size : ""}  (${lbI + 1}/${lbList.length})`;
+  lb.classList.toggle("multi", lbList.length > 1);
+  $("lbTh").innerHTML = lbList.length > 1 ? lbList.map((u, j) => `<img src="${esc(imgSz(u, 120))}" class="${j === lbI ? "on" : ""}" onclick="lbI=${j};lbShow()" alt="">`).join("") : "";
+  CARDI[lbN] = lbI; phRefresh(lbN); }
+function lbGo(d) { if (lbList.length < 2) return; lbI = (lbI + d + lbList.length) % lbList.length; lbShow(); }
 document.addEventListener("keydown", (e) => { if (!lb.open) return; if (e.key === "ArrowRight") lbGo(1); if (e.key === "ArrowLeft") lbGo(-1); });
 lb.addEventListener("click", (e) => { if (e.target === lb) lb.close(); });
 // misc
