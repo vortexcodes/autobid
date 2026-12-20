@@ -3,6 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SuperBid</title>
 <meta name="description" content="A better way to bid on FRC swag auctions run on Google Sheets + Forms.">
+<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0d1117">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%233fb950'/><path d='M9 22l5-12 4 8 2-4 3 8' stroke='%23000' stroke-width='3' fill='none' stroke-linejoin='round' stroke-linecap='round'/></svg>">
 <style>
 :root{--bg:#0d1117;--p:#161b22;--p2:#1f2630;--b:#2b3340;--t:#e6edf3;--m:#8b949e;--g:#3fb950;--r:#f85149;--y:#d29922;--a:#58a6ff;color-scheme:dark}
@@ -400,13 +401,50 @@ function openMe() {
     <label>Name</label><input id="mN" value="${esc(ME.name)}" autocomplete="name">
     <label>Discord handle (exactly as you use it in the auction)</label><input id="mH" value="${esc(ME.handle)}" autocomplete="username">
     <label>Email (only if the form asks for one)</label><input id="mE" type="email" value="${esc(ME.email || "")}" autocomplete="email">
-    <label><input type="checkbox" id="mNot" style="width:auto" ${LS.get("notify", false) ? "checked" : ""}> Desktop notification when I'm outbid</label>
+    <label style="color:var(--t);font-size:14px"><input type="checkbox" id="mNot" style="width:auto" ${LS.get("notify", false) ? "checked" : ""}> 🔔 Alert me when I'm outbid</label>
+    <p class="small" style="margin:2px 0 0">Alerts work even when SuperBid is closed, on phone and desktop. On Android each alert has <b>Bid +$1</b> / <b>Bid +$5</b> buttons, which also show on a paired Garmin or other smartwatch. Pressing one places that binding bid right away.${PUSH_OK ? "" : " <b>This browser can't receive alerts" + (/iPhone|iPad/.test(navigator.userAgent) ? ": on iPhone, tap Share → Add to Home Screen, open SuperBid from there, then turn this on." : ".") + "</b>"}</p>
+    ${LS.get("push", null) ? `<p><button onclick="pushTest()">Send test alert</button> <span class="small">Lock your phone first to see it on your watch. A test never places a bid.</span></p>` : ""}
     <div class="dbtns"><button onclick="dlg.close()">Cancel</button><button class="pri" onclick="saveMe()">Save</button></div>`;
   $("dlg").showModal();
 }
 function saveMe() { ME = { name: $("mN").value.trim(), handle: $("mH").value.trim(), email: $("mE").value.trim() }; LS.set("me", ME);
-  const n = $("mNot").checked; LS.set("notify", n); if (n && "Notification" in window) Notification.requestPermission();
+  const n = $("mNot").checked, was = LS.get("notify", false); LS.set("notify", n);
+  if (n) pushOn(false).then((ok) => ok && !was && toast("🔔 Outbid alerts are on. Try “Send test alert” in Your info to check your watch.", "var(--g)", 9000));
+  else if (LS.get("push", null)) pushOff();
   $("dlg").close(); first = true; banners(); render(); }
+// ---------------- outbid alerts (Web Push; work with the site closed) ----------------
+const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const u8 = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(s + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)); };
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function pushOn(quiet) {
+  if (!PUSH_OK) { if (!quiet) toast(/iPhone|iPad/.test(navigator.userAgent) ? "On iPhone: Share → Add to Home Screen, open SuperBid from there, then turn alerts on" : "This browser can't receive alerts", "var(--y)", 10000); return false; }
+  if (!ME.name || !ME.handle || !TABS || !C.f) return false;
+  const perm = quiet ? Notification.permission : await Notification.requestPermission();
+  if (perm !== "granted") { if (!quiet) toast("Notifications are blocked for this site. Allow them in the browser's site settings, then try again.", "var(--r)", 10000); return false; }
+  try {
+    const reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
+    const { key } = await api("/api/push/key");
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options && sub.options.applicationServerKey && b64(sub.options.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+    const r = await fetch("/api/push/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sub: sub.toJSON(),
+      cfg: { sheet: C.s, it: TABS.it.gid, bt: TABS.bt ? TABS.bt.gid : "", bn: BIDNAME || "", form: C.f, close: CLOSE || 0, me: ME, url: location.pathname + location.search } }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error);
+    LS.set("push", j); return true;
+  } catch (e) { if (!quiet) toast("Couldn't turn on alerts: " + e.message, "var(--r)", 10000); return false; }
+}
+async function pushOff() {
+  try { const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { await fetch("/api/push/subscribe", { method: "DELETE", body: JSON.stringify({ sub: sub.toJSON() }) }); await sub.unsubscribe(); } } catch {}
+  try { localStorage.removeItem("ab_push"); } catch {}
+}
+async function pushTest() {
+  const p = LS.get("push", null); if (!p) return toast("Turn alerts on first", "var(--y)");
+  try { const j = await (await fetch("/api/push/test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p) })).json();
+    if (j.ok) toast("Test alert sent. Tap a Bid button on it (phone or watch); no bid is placed.", "var(--g)", 9000);
+    else { toast("✗ " + (j.error || "The push service refused it (HTTP " + j.status + "). Turn alerts off and on again."), "var(--r)", 10000); } }
+  catch (e) { toast("✗ " + e.message, "var(--r)"); }
+}
 function openSetup() {
   const tabs = META ? META.tabs : [];
   const opt = (sel) => tabs.map((t) => `<option value="${t.gid}" ${sel && sel.gid === t.gid ? "selected" : ""}>${esc(t.name)}</option>`).join("");
@@ -453,7 +491,10 @@ lb.addEventListener("click", (e) => { if (e.target === lb) lb.close(); });
 // misc
 function toast(m, c, ms = 6000) { const t = $("toast"); t.textContent = m; t.style.background = c; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), ms); }
 function beep() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.25); } catch {} }
-function notify(m) { try { if (LS.get("notify", false) && Notification.permission === "granted" && document.hidden) new Notification("SuperBid", { body: m }); } catch {} }
+// In-page fallback only when push alerts aren't set up (they cover this, with Bid buttons).
+async function notify(m) { try { if (!LS.get("notify", false) || LS.get("push", null) || Notification.permission !== "granted" || !document.hidden) return;
+  const reg = "serviceWorker" in navigator && await navigator.serviceWorker.getRegistration("/");
+  if (reg) reg.showNotification("SuperBid", { body: m }); else new Notification("SuperBid", { body: m }); } catch {} }
 document.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filt = b.dataset.f; document.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b)); render(); }));
 $("q").oninput = render; $("size").onchange = render; $("sort").onchange = render;
 setInterval(tick, 1000);
@@ -464,6 +505,7 @@ setInterval(tick, 1000);
   try { await loadMeta(); } catch (e) { $("grid").innerHTML = `<div class="empty">Couldn't load the auction sheet: ${esc(e.message)}<br><br><button onclick="openSetup()">⚙ Auction setup</button></div>`; return; }
   await loadData();
   loadForm(); loadPhotos(); loadEpa();
+  if (LS.get("notify", false)) pushOn(true); // keeps the server's copy of round/form/your info current
   setInterval(() => { if (!document.hidden) loadData(); }, 20000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(); });
 })();

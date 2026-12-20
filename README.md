@@ -9,11 +9,22 @@ The old address, autobid.vortex1.dev, redirects here.
 - Sort by team EPA (Statbotics, with a 2026 snapshot fallback)
 - `/admin`: log of every bid placed through SuperBid (needs the admin key)
 
+## Outbid alerts (Android + smartwatch)
+
+Turn on **🔔 Alert me when I'm outbid** under 👤 Your info. It uses Web Push, so alerts arrive with the site closed:
+
+- The `BidLog` Durable Object checks each subscriber's round every 30 s (an alarm that only runs while someone has alerts on) and pushes when they lose an item.
+- On Android each alert has **Bid $X (+$1)** and **Bid $X (+$5)** buttons (Chrome allows 2). They're normal Android notification actions, so a paired Garmin / Wear OS watch shows them too. Pressing one makes `sw.js` POST `/api/push/bid`, which re-checks the price, places the bid and replaces the alert with ✓ or ✗.
+- **Send test alert** (in Your info) sends a fake alert whose buttons never bid, to check the watch end to end.
+- iPhone: only after Share → Add to Home Screen (iOS rule), and iOS shows no action buttons.
+- VAPID keys are generated once and kept in the Durable Object: nothing to configure. `/api/admin/alerts` (admin key) lists subscriptions.
+
 ## Files
 | File | What |
 |---|---|
 | `worker.js` | Cloudflare Worker: serves pages, proxies Sheet/Form/Photos, bid log (SQLite Durable Object), EPA |
 | `index.html` | The bidding UI |
+| `sw.js` | Service worker: shows outbid alerts and handles their Bid buttons |
 | `admin.html` | Admin bid log |
 | `photo-labels.json` | Hand-verified photo → item number map for the Alex118 album |
 | `epa-2026.json` | 2026 season EPA snapshot used when Statbotics is down |
