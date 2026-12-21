@@ -33,3 +33,4 @@ Logging in with Discord saves each person's info and ★ stars to their account 
 3. In Cloudflare (**Workers & Pages → superbid → Settings → Variables and Secrets**), add two **Secrets**: `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`.
 
 Until both are set, the login button stays hidden and the site works as before. The `autobid.vortex1.dev/migrate` page copies stars saved under the old domain over to the new one, one time per browser.
+

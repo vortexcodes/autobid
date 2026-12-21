@@ -7,6 +7,7 @@ import ADMIN_PAGE from "./admin.html";
 import TRENDS_PAGE from "./trends.html";
 import LABELS_TXT from "./labels.txt";
 import EPA_TXT from "./epa.txt";
+import EXT_JS from "./ext.txt";
 // 2026 season EPA snapshot (Statbotics via the BREAD 5940 mirror), used when the Statbotics API is down.
 const EPA_SNAPSHOT = { year: 2026, epa: JSON.parse(EPA_TXT) };
 // Hand-verified photo -> item numbers for known albums (read from the number cards in each photo).
@@ -47,6 +48,11 @@ export class BidLog extends DurableObject {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS users (uid TEXT PRIMARY KEY, username TEXT, display TEXT, avatar TEXT,
       data TEXT, created INTEGER, seen INTEGER)`);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, uid TEXT, created INTEGER)");
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS locks (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, discord TEXT, sheet TEXT, form TEXT, num TEXT,
+      name TEXT, handle TEXT, email TEXT, max REAL, cfg TEXT, created INTEGER, active INTEGER, last_amt REAL, last_bid INTEGER, fails INTEGER,
+      status TEXT, ends INTEGER, checked INTEGER, UNIQUE(uid, sheet, num))`);
+    try { ctx.storage.sql.exec("ALTER TABLE locks ADD COLUMN plan_end INTEGER"); } catch {}
+    try { ctx.storage.sql.exec("ALTER TABLE locks ADD COLUMN plan_left INTEGER"); } catch {}
   }
   login(u) {
     const now = Date.now();
@@ -83,10 +89,139 @@ export class BidLog extends DurableObject {
     return rows.length;
   }
   remove(id) { this.ctx.storage.sql.exec("DELETE FROM bids WHERE id = ?", id); }
+
+  // ---- Lock-on: auto-bid +$1 at a random moment 10:00-5:00 before an item closes (runs here, so the browser can be closed) ----
+  lockList(uid, sheet) {
+    return this.ctx.storage.sql.exec("SELECT id,sheet,num,max,active,last_amt,last_bid,status,ends,checked FROM locks WHERE uid = ? AND sheet = ? ORDER BY num", uid, sheet).toArray();
+  }
+  async lockSet(uid, discord, l) {
+    this.ctx.storage.sql.exec(`INSERT INTO locks (uid,discord,sheet,form,num,name,handle,email,max,cfg,created,active,last_amt,last_bid,fails,status,ends,checked)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,1,0,0,0,'Starting…',0,0)
+      ON CONFLICT(uid,sheet,num) DO UPDATE SET discord=excluded.discord, form=excluded.form, name=excluded.name, handle=excluded.handle, email=excluded.email,
+        max=excluded.max, cfg=excluded.cfg, active=1, fails=0, status='Starting…', plan_end=0`,
+      uid, discord, l.sheet, l.form, l.num, l.name, l.handle, l.email, l.max, JSON.stringify(l.cfg), Date.now());
+    await this.ctx.storage.setAlarm(Date.now() + 1000);
+  }
+  lockDel(uid, id) { this.ctx.storage.sql.exec("DELETE FROM locks WHERE uid = ? AND id = ?", uid, id); }
+  lockUpd(id, f) {
+    const k = Object.keys(f);
+    this.ctx.storage.sql.exec(`UPDATE locks SET ${k.map((x) => x + " = ?").join(", ")}, checked = ? WHERE id = ?`, ...k.map((x) => f[x]), Date.now(), id);
+  }
+  async alarm() {
+    let next = 5 * 60e3;
+    try {
+      const locks = this.ctx.storage.sql.exec("SELECT * FROM locks WHERE active = 1").toArray();
+      if (!locks.length) return;
+      const groups = new Map(); // one sheet read per auction, however many items are locked
+      for (const l of locks) { const k = l.sheet + "|" + l.cfg; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
+      for (const ls of groups.values()) {
+        let st;
+        try { st = await auctionState(ls[0].sheet, JSON.parse(ls[0].cfg)); }
+        catch (e) { for (const l of ls) this.lockUpd(l.id, { status: "Couldn't read the sheet: " + String(e.message || e).slice(0, 150) }); next = Math.min(next, 30e3); continue; }
+        for (const l of ls) { try { next = Math.min(next, await this.runLock(l, st)); } catch (e) { this.lockUpd(l.id, { status: "Error: " + String(e.message || e).slice(0, 150) }); next = Math.min(next, 30e3); } }
+      }
+      await this.ctx.storage.setAlarm(Date.now() + Math.max(2e3, next));
+    } catch (e) {
+      await this.ctx.storage.setAlarm(Date.now() + 30e3);
+    }
+  }
+  async runLock(l, st) {
+    const cfg = JSON.parse(l.cfg), now = Date.now(), me = { name: l.name, handle: l.handle };
+    const it = st.items[l.num];
+    if (!it) { this.lockUpd(l.id, { status: `Item #${l.num} isn't on the items tab` }); return 5 * 60e3; }
+    const hist = st.bids.filter((b) => b.num === l.num);
+    const last = hist.reduce((m, b) => Math.max(m, b.t), 0);
+    const top = hist.reduce((a, b) => (!a || b.amount > a.amount ? b : a), null);
+    const high = Math.max(it.bid, top ? top.amount : 0);
+    const end = cfg.close ? Math.max(cfg.close, last + cfg.snipe) : 0;
+    const pending = l.last_amt > high && now - l.last_bid < 3 * 60e3; // our auto-bid, not in the sheet yet
+    const winning = pending || (it.holder && isMeS(it.holder, me)) || (top && top.amount >= high && (isMeS(top.handle, me) || isMeS(top.name, me)));
+    if (!end) { this.lockUpd(l.id, { status: "Close time unknown: set it under ⚙ Auction, then lock again", ends: 0 }); return 5 * 60e3; }
+    const left = end - now;
+    if (left <= 0) { this.lockUpd(l.id, { active: 0, ends: end, status: winning ? `Closed: you won at ${usd(high)}` : `Closed at ${usd(high)}` }); return 5 * 60e3; }
+    // Pick a fresh random moment between 10:00 and 5:00 left each time the close time moves (every new bid does that).
+    if (l.plan_end !== end) { l.plan_end = end; l.plan_left = Math.round(LOCK_MIN + Math.random() * (LOCK_MAX - LOCK_MIN)); this.lockUpd(l.id, { plan_end: end, plan_left: l.plan_left }); }
+    const fireAt = end - l.plan_left, untilFire = fireAt - now;
+    const wait = Math.min(5 * 60e3, Math.max(2e3, untilFire > 0 ? untilFire : 20e3));
+    if (winning) { this.lockUpd(l.id, { ends: end, status: pending ? `Auto-bid ${usd(l.last_amt)} sent, waiting for the sheet` : `Winning at ${usd(high)}` }); return wait; }
+    if (untilFire > 0) { this.lockUpd(l.id, { ends: end, status: `Armed: bids ${usd(high + 1)} at ${mmss(l.plan_left)} left` }); return wait; }
+    const amt = high + 1;
+    if (l.max && amt > l.max) { this.lockUpd(l.id, { ends: end, status: `Outbid at ${usd(high)}: over your ${usd(l.max)} max, not bidding` }); return 30e3; }
+    const rec = { ts: now, sheet: l.sheet, form: l.form, name: l.name, handle: l.handle, num: l.num, option: "", amount: amt, ok: false, error: null,
+      country: "", city: "", ua: "SuperBid lock-on (auto)", discord: l.discord };
+    try {
+      const r = await submitBid({ form: l.form, name: l.name, handle: l.handle, email: l.email, num: l.num, amount: amt });
+      rec.ok = true; rec.option = r.option; this.add(rec);
+      this.lockUpd(l.id, { ends: end, last_amt: amt, last_bid: now, fails: 0, status: `Auto-bid ${usd(amt)}` });
+    } catch (e) {
+      rec.error = String(e.message || e).slice(0, 300); this.add(rec);
+      const fails = (l.fails || 0) + 1;
+      this.lockUpd(l.id, { ends: end, fails, active: fails >= 3 ? 0 : 1, status: `Auto-bid ${usd(amt)} failed${fails >= 3 ? " 3 times, stopped" : ""}: ${rec.error}` });
+    }
+    return 20e3;
+  }
   async getEpa() { return (await this.ctx.storage.get("epa")) || null; }
   async setEpa(d) { await this.ctx.storage.put("epa", d); }
 }
 const logStub = (env) => env.LOG.get(env.LOG.idFromName("main"));
+
+// ---------- Lock-on (owner only) ----------
+// Discord usernames allowed to use lock-on. Hidden from everyone else: /ext.js and /api/locks 404 for them.
+// When they aren't the high bidder, the server bids $1 over the current high bid at a random moment
+// between 10:00 and 5:00 before the item closes (up to an optional max).
+const LOCK_USERS = ["vor_t3x1"];
+const LOCK_MAX = 10 * 60e3, LOCK_MIN = 5 * 60e3; // bid at a random moment with this much time left
+const mmss = (ms) => `${Math.floor(ms / 60e3)}:${String(Math.floor(ms / 1e3) % 60).padStart(2, "0")}`;
+const canLock = (u) => !!u && LOCK_USERS.includes(String(u.username || "").toLowerCase());
+const usd = (n) => "$" + (Number.isInteger(n) ? n : n.toFixed(2));
+
+// Server-side copies of the page's sheet parsing (index.html), just what lock-on needs.
+function parseCSV(t) { const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); } return rows; }
+const money = (s) => { const m = String(s || "").replace(/,/g, "").match(/\d+(\.\d+)?/); return m ? +m[0] : 0; };
+const normH = (s) => (s || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
+function isMeS(s, me) { const x = normH(s); if (!x) return false; const h = normH(me.handle), n = normH(me.name);
+  return (h && x === h) || (n && x === n) || (h && normH(String(s).split("|")[0]) === h); }
+function tzOff(tz, ms) { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms) / 60000; }
+function zoned(y, mo, d, h, mi, s, tz) { const g = Date.UTC(y, mo - 1, d, h, mi, s); const t = g - tzOff(tz, g) * 60000; return g - tzOff(tz, t) * 60000; }
+function parseTs(s, tz) { const m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):?(\d{2})?/); return m ? zoned(+m[3], +m[1], +m[2], +m[4], +m[5], +(m[6] || 0), tz) : 0; }
+function srvItems(rows) {
+  let hi = rows.findIndex((r) => r.some((c) => /item/i.test(c)) && r.some((c) => /bid/i.test(c)));
+  if (hi < 0) hi = rows.findIndex((r) => r.some((c) => /item/i.test(c)));
+  const H = (rows[hi] || []).map((c) => c.toLowerCase().trim());
+  const col = (...res) => { for (const re of res) { const i = H.findIndex((h) => re.test(h)); if (i >= 0) return i; } return -1; };
+  const ci = { num: col(/item\s*(number|num|#|no)/, /^item$/, /^#$/, /lot/), bid: col(/current/, /high/, /bid/), holder: col(/held/, /holder/, /leader/, /winning/, /bidder/) };
+  const g = (r, k) => (ci[k] >= 0 ? (r[ci[k]] || "").trim() : "");
+  const out = {};
+  for (const r of rows.slice(hi + 1)) {
+    if (!/^\s*#?\d{1,4}\s*$/.test(g(r, "num"))) continue;
+    const bidRaw = g(r, "bid");
+    out[g(r, "num").replace("#", "").trim().padStart(3, "0")] = { bid: /no bid/i.test(bidRaw) ? 0 : money(bidRaw), holder: /no bid/i.test(g(r, "holder")) ? "" : g(r, "holder") };
+  }
+  return out;
+}
+function srvBids(rows, tz) {
+  const hi = Math.max(0, rows.findIndex((r) => r.some((c) => /timestamp/i.test(c))));
+  const H = (rows[hi] || []).map((c) => c.toLowerCase().trim());
+  const col = (...res) => { for (const re of res) { const i = H.findIndex((h) => re.test(h) && !/binding|understand|agree|final/.test(h)); if (i >= 0) return i; } return -1; };
+  const c = { ts: col(/timestamp/), name: col(/^name/, /your name/, /name/), handle: col(/discord/, /handle/, /user/), item: col(/bid on/, /item/, /lot/), amt: col(/^my bid/, /bid is/, /amount/, /offer/, /bid(?! on)/) };
+  return rows.slice(hi + 1).map((r) => { const m = (r[c.item] || "").match(/^\s*#?\s*(\d{1,4})/);
+    return m && r[c.ts] ? { t: parseTs(r[c.ts], tz), name: (r[c.name] || "").trim(), handle: (r[c.handle] || "").trim(), num: m[1].padStart(3, "0"), amount: money(r[c.amt]) } : null; }).filter(Boolean);
+}
+async function auctionState(sheet, cfg) {
+  const items = srvItems(parseCSV(await sheetCsv(sheet, cfg.itGid)));
+  let bt = "";
+  if (cfg.btGid) bt = await sheetCsv(sheet, cfg.btGid);
+  else if (cfg.btName) {
+    const r = await gfetch(`https://docs.google.com/spreadsheets/d/${sheet}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(cfg.btName)}`);
+    if (r.ok) bt = await r.text();
+  }
+  return { items, bids: bt ? srvBids(parseCSV(bt), cfg.tz) : [] };
+}
 
 // Constant-time-ish compare for the admin key.
 function keyOk(env, k) {
@@ -353,7 +488,31 @@ export default {
             return json({ ok: true });
           }
           const user = t ? await logStub(env).me(t) : null;
-          return new Response(JSON.stringify({ discord: discordOn(env), user }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+          return new Response(JSON.stringify({ discord: discordOn(env), user, ...(canLock(user) ? { ext: "/ext.js" } : {}) }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
+        case "/ext.js": {
+          const t = cookie(req, "sb_sess"), u = t ? await logStub(env).me(t) : null;
+          if (!canLock(u)) return new Response("Not found", { status: 404 });
+          return new Response(EXT_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "private, no-store" } });
+        }
+        case "/api/locks": {
+          const t = cookie(req, "sb_sess"), stub = logStub(env), u = t ? await stub.me(t) : null;
+          if (!canLock(u)) return new Response("Not found", { status: 404 });
+          if (req.method === "GET") { if (!ID.test(q("sheet"))) return fail("Bad sheet id"); return json({ locks: await stub.lockList(u.uid, q("sheet")) }); }
+          if (req.method === "DELETE") { const id = parseInt(q("id"), 10); if (!(id > 0)) return fail("Bad id"); await stub.lockDel(u.uid, id); return json({ ok: true }); }
+          if (req.method !== "POST") return fail("GET, POST or DELETE", 405);
+          const b = await req.json(), c = b.cfg || {};
+          formUrl(String(b.form || "")); // throws on a bad link
+          const l = { sheet: String(b.sheet || ""), form: String(b.form).slice(0, 200), num: String(b.num || "").padStart(3, "0"), name: String(b.name || "").trim().slice(0, 80),
+            handle: String(b.handle || "").trim().slice(0, 80), email: String(b.email || "").trim().slice(0, 120), max: Number(b.max) > 0 ? Number(b.max) : null,
+            cfg: { itGid: String(c.itGid || ""), btGid: String(c.btGid || ""), btName: String(c.btName || "").slice(0, 100), close: Number(c.close) || 0,
+              snipe: Math.max(0, Number(c.snipe) || 0), tz: String(c.tz || "America/Chicago") } };
+          if (!ID.test(l.sheet) || !/^\d{3,4}$/.test(l.num) || !/^\d{1,12}$/.test(l.cfg.itGid) || (l.cfg.btGid && !/^\d{1,12}$/.test(l.cfg.btGid))) return fail("Bad lock request");
+          if (!l.name || !l.handle) return fail("Add your name + Discord handle first");
+          if (!l.cfg.close) return fail("Close time unknown: set it under ⚙ Auction first");
+          try { new Intl.DateTimeFormat("en-US", { timeZone: l.cfg.tz }); } catch { return fail("Bad time zone"); }
+          await stub.lockSet(u.uid, u.username, l);
+          return json({ ok: true });
         }
         case "/api/meta": {
           const sheet = q("sheet");
