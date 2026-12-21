@@ -25,8 +25,6 @@ header{position:sticky;top:0;z-index:20;background:var(--p);border-bottom:1px so
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .tag{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.7);color:#fff;font:600 12px ui-monospace,monospace;padding:2px 7px;border-radius:6px}
 .cnt{position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,.7);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px}
-.lockb{position:absolute;top:4px;right:44px;background:rgba(0,0,0,.55);border:0;color:#fff;font-size:15px;line-height:1;padding:6px 8px;border-radius:8px;filter:grayscale(1);opacity:.75}.lockb.on{filter:none;opacity:1;background:var(--a)}
-.lockrow{font-size:12px;border:1px solid var(--a);border-radius:7px;padding:5px 8px;background:color-mix(in srgb,var(--a) 10%,transparent);display:flex;justify-content:space-between;gap:6px;align-items:center}.lockrow.off{border-color:var(--b);background:none;color:var(--m)}
 .star{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.55);border:0;color:#fff;font-size:18px;line-height:1;padding:5px 8px;border-radius:8px}.star.on{color:#f2cc60}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}.pw{background:var(--g)}.pl{background:var(--r)}.pe{background:var(--y)}
 .body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
@@ -70,7 +68,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h3{margin:0 0 12px}dialog labe
 <div id="banners"></div>
 <div class="bar">
   <input type="search" id="q" placeholder="Search team, number, item, bidder…">
-  <span id="filters"><button data-f="all" class="on">All</button> <button data-f="mine">My bids</button> <button data-f="lost">Outbid</button> <button data-f="watch">★ Watching</button> <button data-f="locked" id="fLocked" style="display:none">🔒 Locked</button> <button data-f="nobid">No bids</button> <button data-f="hot">Hot (1h)</button></span>
+  <span id="filters"><button data-f="all" class="on">All</button> <button data-f="mine">My bids</button> <button data-f="lost">Outbid</button> <button data-f="watch">★ Watching</button> <button data-f="nobid">No bids</button> <button data-f="hot">Hot (1h)</button></span>
   <select id="size"><option value="">Any size</option></select>
   <select id="sort"><option value="num">Sort: Item #</option><option value="team">Sort: Team #</option><option value="bidD">Sort: Price ↓</option><option value="bidA">Sort: Price ↑</option><option value="last">Sort: Latest bid</option><option value="hot">Sort: Most bids</option><option value="epa">Sort: Team EPA ↓</option></select>
   <span class="small" id="cnt"></span><span class="small" id="upd"></span>
@@ -139,7 +137,7 @@ async function initAccount() {
     pushSoon(); first = true; banners(); if (ITEMS.length) render();
   }
   acctBtn();
-  if (ACCT.lock) $("fLocked").style.display = "";
+  if (ACCT.ext) await new Promise((ok) => { const sc = document.createElement("script"); sc.src = ACCT.ext; sc.onload = sc.onerror = ok; document.head.appendChild(sc); });
 }
 function acctBtn() {
   const u = ACCT.user, b = $("acctBtn");
@@ -153,7 +151,8 @@ const WKEY = "watch_" + C.s; var watch = new Set(LS.get(WKEY, []));
 
 // ---------------- state ----------------
 let EPA = {}, EPAYEAR = 0, EPASRC = "", META = null, FORM = null, ITEMS = [], BIDS = [], RULES = "", CLOSE = 0, SNIPE = 3600e3, PHOTOS = {}, ALLPH = [];
-let LOCKS = {};
+// Extension points (no-ops by default).
+const HOOKS = { data: async () => {}, filter: () => true, top: () => "", body: () => "" };
 let filt = "all", first = true, prevLost = new Set(), openHist = new Set(), formWarn = "";
 
 const $ = (id) => document.getElementById(id);
@@ -254,55 +253,13 @@ async function loadData() {
   try {
     const [ir, br] = await Promise.all([api(`/api/csv?sheet=${C.s}&gid=${TABS.it.gid}`), loadBidsCsv()]);
     ITEMS = parseItems(parseCSV(ir)); BIDS = br ? parseBids(parseCSV(br)) : [];
-    await loadLocks();
+    await HOOKS.data();
     CLOSE = detectClose(RULES, TABS.it.name); SNIPE = detectSnipe(RULES);
     $("upd").textContent = "· updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
     if (first) { const sizes = [...new Set(ITEMS.map((i) => i.size).filter(Boolean))]; $("size").innerHTML = '<option value="">Any size</option>' + sizes.map((s) => `<option>${esc(s)}</option>`).join(""); }
     render();
   } catch (e) { $("upd").innerHTML = `<span style="color:var(--r)">· refresh failed: ${esc(e.message)}</span>`; }
 }
-// ---------------- lock-on (only for accounts the server allows) ----------------
-async function loadLocks() {
-  if (!ACCT.lock) return;
-  try { const d = await api("/api/locks?sheet=" + C.s); LOCKS = {}; for (const l of d.locks) LOCKS[l.num] = l; } catch (e) { console.warn("locks", e); }
-}
-function openLock(n) {
-  const it = ITEMS.find((i) => i.num === n), l = LOCKS[n];
-  if (!ME.name || !ME.handle) { openMe(); return toast("Add your name + Discord handle first", "var(--y)"); }
-  if (!C.f) { openSetup(); return toast("Link the auction's Google Form first", "var(--y)"); }
-  if (!CLOSE) { openSetup(); return toast("Set the close time first", "var(--y)"); }
-  $("dlg").innerHTML = `<h3>🔒 Lock on #${it.num}</h3><div><b>${esc(it.team)} ${esc(it.name)}</b> <span class="small">${esc([it.type, it.size].filter(Boolean).join(" · "))}</span></div>
-    <p>When this item has <b>10 minutes or less</b> left and you're not the high bidder, SuperBid bids <b>$1 over the current high bid</b> for you, as ${esc(ME.name)} / ${esc(ME.handle)}.
-    It does it again each time you're outbid in the last 10 minutes. It runs on the server, so you can close this tab.</p>
-    <label>Max bid (optional; it won't go above this)</label><input id="lkMax" type="number" min="1" step="1" inputmode="decimal" placeholder="no limit" value="${l && l.max ? l.max : ""}">
-    <p class="small">Now ${it.bid ? fmtMoney(it.bid) : "no bids"}. Every auto-bid is binding, same as a normal bid.</p>
-    <div class="dbtns">${l ? `<button onclick="unlock('${n}')">Unlock</button>` : ""}<button onclick="dlg.close()">Cancel</button><button class="pri" onclick="lockOn('${n}')">${l ? "Update lock" : "Lock on"}</button></div>`;
-  $("dlg").showModal();
-}
-async function lockOn(n) {
-  const max = Number($("lkMax").value) || 0, it = ITEMS.find((i) => i.num === n);
-  if (max && max <= it.bid) return toast(`Max must be above the current ${fmtMoney(it.bid)}`, "var(--y)");
-  $("dlg").close();
-  try {
-    const r = await fetch("/api/locks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sheet: C.s, form: C.f, num: n,
-      name: ME.name, handle: ME.handle, email: ME.email, max, cfg: { itGid: TABS.it.gid, btGid: TABS.bt ? TABS.bt.gid : "", btName: BIDNAME || "", close: CLOSE, snipe: SNIPE, tz: C.tz } }) });
-    const j = await r.json(); if (!r.ok) throw new Error(j.error);
-    watch.add(n); LS.set(WKEY, [...watch]);
-    toast(`🔒 Locked on #${n}${max ? " up to " + fmtMoney(max) : ""}`, "var(--a)");
-    await loadLocks(); render(); setTimeout(async () => { await loadLocks(); render(); }, 4000);
-  } catch (e) { toast("✗ " + e.message, "var(--r)", 10000); }
-}
-async function unlock(n) {
-  const l = LOCKS[n]; if ($("dlg").open) $("dlg").close(); if (!l) return;
-  try { const r = await fetch("/api/locks?id=" + l.id, { method: "DELETE" }); if (!r.ok) throw new Error((await r.json()).error);
-    delete LOCKS[n]; toast(`Unlocked #${n}`, "var(--a)"); render(); } catch (e) { toast("✗ " + e.message, "var(--r)"); }
-}
-function lockRow(it) {
-  const l = LOCKS[it.num]; if (!l) return "";
-  return `<div class="lockrow ${l.active ? "" : "off"}"><span>🔒 ${esc(l.status || "")}${l.max ? ` <span class="small">· max ${fmtMoney(l.max)}</span>` : ""}</span>
-    <button class="linkish" onclick="unlock('${it.num}')">${l.active ? "unlock" : "remove"}</button></div>`;
-}
-
 async function loadForm() {
   formWarn = "";
   if (!C.f) { formWarn = "No bid form linked. Add the Google Form link under ⚙ Auction to bid from here."; return banners(); }
@@ -361,8 +318,8 @@ function render() {
   let rows = ITEMS.filter((it) => {
     if (q && !`#${it.num} ${it.num} ${it.team} ${it.name} ${it.type} ${it.notes} ${it.holder} ${it.size}`.toLowerCase().includes(q)) return false;
     if (sz && it.size !== sz) return false;
-    switch (filt) { case "mine": return it.win || it.lost; case "lost": return it.lost; case "watch": return watch.has(it.num); case "locked": return !!LOCKS[it.num];
-      case "nobid": return !it.bid; case "hot": return now - it.last < 3600e3; default: return true; }
+    switch (filt) { case "mine": return it.win || it.lost; case "lost": return it.lost; case "watch": return watch.has(it.num);
+      case "nobid": return !it.bid; case "hot": return now - it.last < 3600e3; case "all": return true; default: return HOOKS.filter(filt, it); }
   });
   const key = { epa: (i) => -(i.epa ?? -1), num: (i) => +i.num, team: (i) => parseInt(i.team) || 1e9, bidD: (i) => -i.bid, bidA: (i) => i.bid, last: (i) => -i.last, hot: (i) => -i.hist.length }[sort];
   rows.sort((a, b) => key(a) - key(b) || a.num - b.num);
@@ -384,16 +341,14 @@ function card(it) {
   return `<div class="card ${it.win ? "win" : it.lost ? "lost" : ""}">
     <div class="ph" onclick="lbOpen('${it.num}')">${ph.length ? `<img loading="lazy" src="${esc(imgSz(ph[0], 480))}" alt="">` : "no photo"}
       <span class="tag">#${it.num}</span>${ph.length > 1 ? `<span class="cnt">${ph.length} photos</span>` : ""}
-      ${ACCT.lock ? `<button class="lockb ${LOCKS[it.num] && LOCKS[it.num].active ? "on" : ""}" onclick="event.stopPropagation();openLock('${it.num}')" title="Lock on: auto-bid +$1 in the last 10 min">🔒</button>` : ""}
-      <button class="star ${watch.has(it.num) ? "on" : ""}" onclick="event.stopPropagation();tw('${it.num}')" title="Watch">★</button></div>
+      ${HOOKS.top(it)}<button class="star ${watch.has(it.num) ? "on" : ""}" onclick="event.stopPropagation();tw('${it.num}')" title="Watch">★</button></div>
     <div class="body">
       <div class="team">${esc(it.team)} <span>${esc(it.name)}</span>${it.epa != null ? `<span class="epa" title="${esc(EPASRC)} · ${EPAYEAR} season EPA${/\D\d/.test(it.team) ? " (best team on this item)" : ""}">EPA ${it.epa}</span>` : ""}</div>
       <div class="meta">${esc([it.type, it.size, it.notes].filter(Boolean).join(" · "))}</div>
       <div class="row"><span class="amt">${esc(it.bidRaw)}</span><span class="holder" title="${esc(it.holder)}">${it.holder ? "held by " + esc(it.holder) : "no bids yet"}</span></div>
       <div class="row"><span>${status}</span><span class="small end" data-end="${it.end}">${it.end ? fmtLeft(it.end - Date.now()) : ""}</span></div>
       <div class="row"><button class="linkish" onclick="th('${it.num}')">${it.hist.length} bid${it.hist.length === 1 ? "" : "s"}${it.last ? " · last " + ago(it.last) : ""}</button></div>
-      ${hist}
-      ${lockRow(it)}
+      ${hist}${HOOKS.body(it)}
       <div class="bidbox"><input type="number" inputmode="decimal" min="1" step="1" data-n="${it.num}" placeholder="${fmtMoney(it.bid + 1)}" onkeydown="if(event.key==='Enter')bid('${it.num}')">
         <button onclick="qb('${it.num}',1)">+1</button><button class="p5" onclick="qb('${it.num}',5)">+5</button><button class="pri" onclick="bid('${it.num}')">Bid</button></div>
     </div></div>`;

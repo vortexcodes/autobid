@@ -34,6 +34,3 @@ Logging in with Discord saves each person's info and ★ stars to their account 
 
 Until both are set, the login button stays hidden and the site works as before. The `autobid.vortex1.dev/migrate` page copies stars saved under the old domain over to the new one, one time per browser.
 
-## Lock-on (owner only)
-
-Logged in with Discord as an allowed account (`LOCK_USERS` in `worker.js`, currently `vor_t3x1`), each card gets a 🔒 button. Lock an item and, once it has **10 minutes or less** left and you aren't the high bidder, the Worker bids **$1 over the current high bid** for you, again each time you're outbid in that window, up to an optional max. It runs in the `BidLog` Durable Object's alarm (checks every 20 s inside the window, every few minutes before it), so the browser can be closed. Each auto-bid is logged at `/admin` with the user agent `SuperBid lock-on (auto)`. A lock stops when the item closes or after 3 failed submits in a row. Nobody else sees the button, and `/api/locks` refuses other accounts.

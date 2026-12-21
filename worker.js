@@ -7,6 +7,7 @@ import ADMIN_PAGE from "./admin.html";
 import TRENDS_PAGE from "./trends.html";
 import LABELS_TXT from "./labels.txt";
 import EPA_TXT from "./epa.txt";
+import EXT_JS from "./ext.txt";
 // 2026 season EPA snapshot (Statbotics via the BREAD 5940 mirror), used when the Statbotics API is down.
 const EPA_SNAPSHOT = { year: 2026, epa: JSON.parse(EPA_TXT) };
 // Hand-verified photo -> item numbers for known albums (read from the number cards in each photo).
@@ -50,6 +51,8 @@ export class BidLog extends DurableObject {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS locks (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, discord TEXT, sheet TEXT, form TEXT, num TEXT,
       name TEXT, handle TEXT, email TEXT, max REAL, cfg TEXT, created INTEGER, active INTEGER, last_amt REAL, last_bid INTEGER, fails INTEGER,
       status TEXT, ends INTEGER, checked INTEGER, UNIQUE(uid, sheet, num))`);
+    try { ctx.storage.sql.exec("ALTER TABLE locks ADD COLUMN plan_end INTEGER"); } catch {}
+    try { ctx.storage.sql.exec("ALTER TABLE locks ADD COLUMN plan_left INTEGER"); } catch {}
   }
   login(u) {
     const now = Date.now();
@@ -87,7 +90,7 @@ export class BidLog extends DurableObject {
   }
   remove(id) { this.ctx.storage.sql.exec("DELETE FROM bids WHERE id = ?", id); }
 
-  // ---- Lock-on: auto-bid +$1 in an item's last 10 minutes (runs here, so the browser can be closed) ----
+  // ---- Lock-on: auto-bid +$1 at a random moment 10:00-5:00 before an item closes (runs here, so the browser can be closed) ----
   lockList(uid, sheet) {
     return this.ctx.storage.sql.exec("SELECT id,sheet,num,max,active,last_amt,last_bid,status,ends,checked FROM locks WHERE uid = ? AND sheet = ? ORDER BY num", uid, sheet).toArray();
   }
@@ -95,7 +98,7 @@ export class BidLog extends DurableObject {
     this.ctx.storage.sql.exec(`INSERT INTO locks (uid,discord,sheet,form,num,name,handle,email,max,cfg,created,active,last_amt,last_bid,fails,status,ends,checked)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,1,0,0,0,'Starting…',0,0)
       ON CONFLICT(uid,sheet,num) DO UPDATE SET discord=excluded.discord, form=excluded.form, name=excluded.name, handle=excluded.handle, email=excluded.email,
-        max=excluded.max, cfg=excluded.cfg, active=1, fails=0, status='Starting…'`,
+        max=excluded.max, cfg=excluded.cfg, active=1, fails=0, status='Starting…', plan_end=0`,
       uid, discord, l.sheet, l.form, l.num, l.name, l.handle, l.email, l.max, JSON.stringify(l.cfg), Date.now());
     await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
@@ -117,7 +120,7 @@ export class BidLog extends DurableObject {
         catch (e) { for (const l of ls) this.lockUpd(l.id, { status: "Couldn't read the sheet: " + String(e.message || e).slice(0, 150) }); next = Math.min(next, 30e3); continue; }
         for (const l of ls) { try { next = Math.min(next, await this.runLock(l, st)); } catch (e) { this.lockUpd(l.id, { status: "Error: " + String(e.message || e).slice(0, 150) }); next = Math.min(next, 30e3); } }
       }
-      await this.ctx.storage.setAlarm(Date.now() + Math.max(10e3, next));
+      await this.ctx.storage.setAlarm(Date.now() + Math.max(2e3, next));
     } catch (e) {
       await this.ctx.storage.setAlarm(Date.now() + 30e3);
     }
@@ -136,9 +139,12 @@ export class BidLog extends DurableObject {
     if (!end) { this.lockUpd(l.id, { status: "Close time unknown: set it under ⚙ Auction, then lock again", ends: 0 }); return 5 * 60e3; }
     const left = end - now;
     if (left <= 0) { this.lockUpd(l.id, { active: 0, ends: end, status: winning ? `Closed: you won at ${usd(high)}` : `Closed at ${usd(high)}` }); return 5 * 60e3; }
-    const wait = left > LOCK_WINDOW ? Math.min(5 * 60e3, Math.max(15e3, left - LOCK_WINDOW)) : 20e3;
+    // Pick a fresh random moment between 10:00 and 5:00 left each time the close time moves (every new bid does that).
+    if (l.plan_end !== end) { l.plan_end = end; l.plan_left = Math.round(LOCK_MIN + Math.random() * (LOCK_MAX - LOCK_MIN)); this.lockUpd(l.id, { plan_end: end, plan_left: l.plan_left }); }
+    const fireAt = end - l.plan_left, untilFire = fireAt - now;
+    const wait = Math.min(5 * 60e3, Math.max(2e3, untilFire > 0 ? untilFire : 20e3));
     if (winning) { this.lockUpd(l.id, { ends: end, status: pending ? `Auto-bid ${usd(l.last_amt)} sent, waiting for the sheet` : `Winning at ${usd(high)}` }); return wait; }
-    if (left > LOCK_WINDOW) { this.lockUpd(l.id, { ends: end, status: `Armed: bids ${usd(high + 1)} at 10 min left` }); return wait; }
+    if (untilFire > 0) { this.lockUpd(l.id, { ends: end, status: `Armed: bids ${usd(high + 1)} at ${mmss(l.plan_left)} left` }); return wait; }
     const amt = high + 1;
     if (l.max && amt > l.max) { this.lockUpd(l.id, { ends: end, status: `Outbid at ${usd(high)}: over your ${usd(l.max)} max, not bidding` }); return 30e3; }
     const rec = { ts: now, sheet: l.sheet, form: l.form, name: l.name, handle: l.handle, num: l.num, option: "", amount: amt, ok: false, error: null,
@@ -160,10 +166,12 @@ export class BidLog extends DurableObject {
 const logStub = (env) => env.LOG.get(env.LOG.idFromName("main"));
 
 // ---------- Lock-on (owner only) ----------
-// Discord usernames allowed to use lock-on. When a locked item has 10 minutes or less left and
-// they aren't the high bidder, the server bids $1 over the current high bid (up to an optional max).
+// Discord usernames allowed to use lock-on. Hidden from everyone else: /ext.js and /api/locks 404 for them.
+// When they aren't the high bidder, the server bids $1 over the current high bid at a random moment
+// between 10:00 and 5:00 before the item closes (up to an optional max).
 const LOCK_USERS = ["vor_t3x1"];
-const LOCK_WINDOW = 10 * 60e3;
+const LOCK_MAX = 10 * 60e3, LOCK_MIN = 5 * 60e3; // bid at a random moment with this much time left
+const mmss = (ms) => `${Math.floor(ms / 60e3)}:${String(Math.floor(ms / 1e3) % 60).padStart(2, "0")}`;
 const canLock = (u) => !!u && LOCK_USERS.includes(String(u.username || "").toLowerCase());
 const usd = (n) => "$" + (Number.isInteger(n) ? n : n.toFixed(2));
 
@@ -480,11 +488,16 @@ export default {
             return json({ ok: true });
           }
           const user = t ? await logStub(env).me(t) : null;
-          return new Response(JSON.stringify({ discord: discordOn(env), user, lock: canLock(user) }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+          return new Response(JSON.stringify({ discord: discordOn(env), user, ...(canLock(user) ? { ext: "/ext.js" } : {}) }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
+        case "/ext.js": {
+          const t = cookie(req, "sb_sess"), u = t ? await logStub(env).me(t) : null;
+          if (!canLock(u)) return new Response("Not found", { status: 404 });
+          return new Response(EXT_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "private, no-store" } });
         }
         case "/api/locks": {
           const t = cookie(req, "sb_sess"), stub = logStub(env), u = t ? await stub.me(t) : null;
-          if (!canLock(u)) return fail("Lock-on isn't available for this account", 403);
+          if (!canLock(u)) return new Response("Not found", { status: 404 });
           if (req.method === "GET") { if (!ID.test(q("sheet"))) return fail("Bad sheet id"); return json({ locks: await stub.lockList(u.uid, q("sheet")) }); }
           if (req.method === "DELETE") { const id = parseInt(q("id"), 10); if (!(id > 0)) return fail("Bad id"); await stub.lockDel(u.uid, id); return json({ ok: true }); }
           if (req.method !== "POST") return fail("GET, POST or DELETE", 405);
